@@ -3,9 +3,32 @@ import express from 'express';
 import fs from 'node:fs';
 import path from 'node:path';
 import {fileURLToPath} from 'node:url';
+import {
+  createSarvamChatCompletion,
+  getSarvamConfigStatus,
+  SarvamClientError,
+} from './server/services/sarvamClient.ts';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const isProduction = process.env.NODE_ENV === 'production';
+
+const TEST_RATE_LIMIT_WINDOW_MS = 60_000;
+const TEST_RATE_LIMIT_MAX_REQUESTS = 5;
+const testRateLimitBuckets = new Map<string, number[]>();
+
+function isTestRateLimited(clientKey: string): boolean {
+  const now = Date.now();
+  const recent = (testRateLimitBuckets.get(clientKey) ?? []).filter(
+    (timestamp) => now - timestamp < TEST_RATE_LIMIT_WINDOW_MS
+  );
+  if (recent.length >= TEST_RATE_LIMIT_MAX_REQUESTS) {
+    testRateLimitBuckets.set(clientKey, recent);
+    return true;
+  }
+  recent.push(now);
+  testRateLimitBuckets.set(clientKey, recent);
+  return false;
+}
 
 function resolvePort(rawPort: string | undefined): number {
   const parsed = Number.parseInt(rawPort ?? '', 10);
@@ -27,6 +50,48 @@ async function startServer(): Promise<void> {
       timestamp: new Date().toISOString(),
     });
   });
+
+  app.get('/api/sarvam/status', (_req, res) => {
+    const status = getSarvamConfigStatus();
+    res.json(status);
+  });
+
+  if (!isProduction) {
+    app.post('/api/sarvam/test', async (req, res) => {
+      const clientKey = req.ip || 'unknown';
+      if (isTestRateLimited(clientKey)) {
+        res.status(429).json({
+          error: 'Rate limit exceeded for /api/sarvam/test. Please wait a minute.',
+        });
+        return;
+      }
+
+      try {
+        const result = await createSarvamChatCompletion({
+          messages: [
+            {
+              role: 'user',
+              content: 'Reply with a single short sentence confirming you are online.',
+            },
+          ],
+          maxTokens: 64,
+          temperature: 0.1,
+        });
+
+        res.json({
+          status: 'ok',
+          model: result.model,
+          response: result.content,
+        });
+      } catch (error: unknown) {
+        if (error instanceof SarvamClientError) {
+          res.status(error.statusCode).json({error: error.message});
+          return;
+        }
+        res.status(500).json({error: 'Unexpected error while testing Sarvam integration.'});
+      }
+    });
+  }
 
   app.use('/api', (_req, res) => {
     res.status(404).json({error: 'API route not found'});
