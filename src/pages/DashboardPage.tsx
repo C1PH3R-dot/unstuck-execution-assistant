@@ -1,0 +1,133 @@
+import {useState} from 'react';
+import {AlertTriangle, X} from 'lucide-react';
+import {
+  ActiveTasksOverview,
+  CompletedTasksOverview,
+  NextBestActionCard,
+  PageContainer,
+  RescueModeCard,
+  TaskComposer,
+} from '../components';
+import {ExecutionStatus} from '../types';
+import type {CreateTaskInput, Responsibility} from '../types';
+
+export interface DashboardPageProps {
+  tasks: readonly Responsibility[];
+  nextBestAction: Responsibility | null;
+  rescueCount: number;
+  recoveredFromCorruption: boolean;
+  onDismissRecovery: () => void;
+  onCreateTask: (input: CreateTaskInput) => Promise<Responsibility>;
+  onNavigate: (to: string) => void;
+}
+
+export function DashboardPage({
+  tasks,
+  nextBestAction,
+  rescueCount,
+  recoveredFromCorruption,
+  onDismissRecovery,
+  onCreateTask,
+  onNavigate,
+}: DashboardPageProps) {
+  const [isSubmitting, setIsSubmitting] = useState(false);
+
+  const activeTasks = tasks.filter(
+    (task) => task.status !== ExecutionStatus.Completed
+  );
+  const completedTasks = tasks.filter(
+    (task) => task.status === ExecutionStatus.Completed
+  );
+
+  const handleCreateTask = async (input: CreateTaskInput) => {
+    setIsSubmitting(true);
+    try {
+      const created = await onCreateTask(input);
+      onNavigate(`/workspace/${created.id}`);
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
+
+  const handleStartRescue = (taskId?: string) => {
+    if (taskId) {
+      onNavigate(`/rescue/${taskId}`);
+    } else {
+      onNavigate('/rescue');
+    }
+  };
+
+  return (
+    <PageContainer className="space-y-8 sm:space-y-10">
+      {recoveredFromCorruption && (
+        <div
+          role="alert"
+          className="flex items-start justify-between gap-3 rounded-xl border border-warning-border bg-warning-bg px-4 py-3 text-xs text-warning-ink"
+        >
+          <span className="flex items-center gap-2">
+            <AlertTriangle className="h-4 w-4 shrink-0" aria-hidden="true" />
+            <span>
+              Previously saved browser data was unreadable and has been reset to
+              clean sample data.
+            </span>
+          </span>
+          <button
+            type="button"
+            onClick={onDismissRecovery}
+            aria-label="Dismiss notice"
+            className="shrink-0 rounded p-0.5 hover:bg-white/60 cursor-pointer"
+          >
+            <X className="h-3.5 w-3.5" aria-hidden="true" />
+          </button>
+        </div>
+      )}
+
+      <header className="space-y-2">
+        <p className="text-sm font-medium text-violet-700">
+          From Overwhelmed to Done.
+        </p>
+        <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-navy-900 leading-[1.12]">
+          Let&apos;s get things moving.
+        </h1>
+      </header>
+
+      <TaskComposer
+        onSubmitTask={handleCreateTask}
+        isSubmitting={isSubmitting}
+      />
+
+      <section className="grid gap-6 lg:grid-cols-12 lg:items-stretch">
+        <div className="lg:col-span-7">
+          <RescueModeCard
+            recommendedTask={nextBestAction}
+            rescueCount={rescueCount}
+            onStartRescue={handleStartRescue}
+          />
+        </div>
+        <div className="lg:col-span-5">
+          <NextBestActionCard
+            task={nextBestAction}
+            onOpenWorkspace={(id) => onNavigate(`/workspace/${id}`)}
+            onStartRescue={(id) => handleStartRescue(id)}
+          />
+        </div>
+      </section>
+
+      <section className="grid gap-6 lg:grid-cols-12 lg:items-start">
+        <div className="lg:col-span-7">
+          <ActiveTasksOverview
+            tasks={activeTasks}
+            onOpenTask={(id) => onNavigate(`/workspace/${id}`)}
+            onViewAll={() => onNavigate('/tasks')}
+          />
+        </div>
+        <div className="lg:col-span-5">
+          <CompletedTasksOverview
+            tasks={completedTasks}
+            onOpenTask={(id) => onNavigate(`/workspace/${id}`)}
+          />
+        </div>
+      </section>
+    </PageContainer>
+  );
+}

@@ -1,0 +1,6 @@
+{
+  "name": "UNSTUCK",
+  "description": "An AI-powered execution assistant that helps turn unfinished responsibilities into real progress and useful deliverables.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}

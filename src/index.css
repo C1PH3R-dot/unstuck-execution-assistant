@@ -1,0 +1,116 @@
+@import "tailwindcss";
+
+@theme {
+  /* Typography */
+  --font-display: "Plus Jakarta Sans", system-ui, -apple-system, sans-serif;
+  --font-sans: "DM Sans", system-ui, -apple-system, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, monospace;
+
+  /* Neutrals — Off-white Canvas & Structural Surfaces */
+  --color-canvas: #f7f8fa;
+  --color-surface: #ffffff;
+  --color-surface-subtle: #f1f3f7;
+  --color-surface-hover: #eaedf3;
+  --color-border-subtle: #e5e8ef;
+  --color-border-strong: #cfd6e3;
+
+  /* Deep Navy Palette */
+  --color-navy-950: #080d18;
+  --color-navy-900: #0e1525;
+  --color-navy-800: #162038;
+  --color-navy-700: #22304f;
+  --color-navy-600: #334366;
+  --color-navy-100: #e8ecf4;
+  --color-navy-50: #f3f5fa;
+
+  /* Ink / Text */
+  --color-ink: #0e1525;
+  --color-ink-secondary: #475467;
+  --color-ink-muted: #667085;
+  --color-ink-on-dark: #f8fafc;
+  --color-ink-on-dark-muted: #a6b2c7;
+
+  /* Tasteful Violet Accent */
+  --color-violet-700: #4639c2;
+  --color-violet-600: #5b4fe9;
+  --color-violet-500: #6f64f2;
+  --color-violet-200: #d9d4fc;
+  --color-violet-100: #ece9fe;
+  --color-violet-50: #f5f3ff;
+
+  /* Semantic Tones */
+  --color-success-bg: #eefaf3;
+  --color-success-ink: #166534;
+  --color-success-border: #cdecd9;
+
+  --color-warning-bg: #fef7ec;
+  --color-warning-ink: #92400e;
+  --color-warning-border: #f8e2be;
+
+  --color-danger-bg: #fef2f2;
+  --color-danger-ink: #b42318;
+  --color-danger-border: #f9d1cd;
+
+  /* Radii */
+  --radius-sm: 0.5rem;
+  --radius-md: 0.75rem;
+  --radius-lg: 1rem;
+  --radius-xl: 1.25rem;
+
+  /* Subtle Layered Shadows */
+  --shadow-xs: 0 1px 2px 0 rgb(14 21 37 / 0.04);
+  --shadow-card: 0 1px 2px 0 rgb(14 21 37 / 0.04), 0 4px 12px -2px rgb(14 21 37 / 0.04);
+  --shadow-elevated: 0 2px 6px -1px rgb(14 21 37 / 0.05), 0 12px 28px -6px rgb(14 21 37 / 0.08);
+  --shadow-focus-violet: 0 0 0 3px rgb(91 79 233 / 0.22);
+
+  /* Motion */
+  --ease-restrained: cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+@layer base {
+  html {
+    font-family: var(--font-sans);
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+    scroll-behavior: smooth;
+  }
+
+  body {
+    background-color: var(--color-canvas);
+    color: var(--color-ink);
+    min-height: 100vh;
+  }
+
+  h1,
+  h2,
+  h3,
+  h4,
+  h5,
+  h6 {
+    font-family: var(--font-display);
+    text-wrap: balance;
+    letter-spacing: -0.02em;
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--color-violet-600);
+    outline-offset: 2px;
+  }
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
