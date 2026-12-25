@@ -62,7 +62,11 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
   async analyzeTask(input: CreateTaskInput): Promise<TaskAnalysis> {
     const MAX_ATTACHMENTS = 4;
     const MAX_COMBINED_CHARS = 12_000;
-    const attachmentsPayload: Array<{name: string; extractedText: string}> = [];
+    const attachmentsPayload: Array<{
+      name: string;
+      documentRole: 'cv' | 'job_description' | 'general';
+      extractedText: string;
+    }> = [];
     let remainingChars = MAX_COMBINED_CHARS;
 
     for (const att of input.attachments ?? []) {
@@ -72,7 +76,11 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
       const text = att.extractedText?.trim();
       if (!text) continue;
       const slice = text.slice(0, remainingChars);
-      attachmentsPayload.push({name: att.name, extractedText: slice});
+      attachmentsPayload.push({
+        name: att.name,
+        documentRole: att.documentRole ?? 'general',
+        extractedText: slice,
+      });
       remainingChars -= slice.length;
     }
 

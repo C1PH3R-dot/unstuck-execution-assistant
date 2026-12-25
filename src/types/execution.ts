@@ -33,6 +33,8 @@ export type DocumentExtractionStatus =
   | 'failed'
   | 'pending_integration';
 
+export type DocumentRole = 'cv' | 'job_description' | 'general';
+
 export interface TaskAttachment {
   id: string;
   name: string;
@@ -42,6 +44,7 @@ export interface TaskAttachment {
   uploadedAt: string;
   extractionStatus: DocumentExtractionStatus;
   note: string;
+  documentRole?: DocumentRole;
   extractedText?: string;
   extractionError?: string;
   providerLabel?: string;

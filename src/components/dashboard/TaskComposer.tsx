@@ -18,6 +18,7 @@ import {
 } from '../../services';
 import type {
   CreateTaskInput,
+  DocumentRole,
   TaskAttachment,
   TaskCategory,
 } from '../../types';
@@ -296,14 +297,36 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                           </div>
                         </div>
 
-                        <button
-                          type="button"
-                          onClick={() => removeAttachment(file.id)}
-                          aria-label={`Remove ${file.name}`}
-                          className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-subtle hover:text-navy-900 cursor-pointer"
-                        >
-                          <X className="h-3.5 w-3.5" aria-hidden="true" />
-                        </button>
+                        <div className="flex items-center gap-2 shrink-0">
+                          <select
+                            aria-label={`Document role for ${file.name}`}
+                            value={file.documentRole ?? 'general'}
+                            onChange={(e) => {
+                              const role = e.target.value as DocumentRole;
+                              setAttachments((prev) =>
+                                prev.map((item) =>
+                                  item.id === file.id
+                                    ? {...item, documentRole: role}
+                                    : item
+                                )
+                              );
+                            }}
+                            className="h-7 rounded-lg border border-border-subtle bg-surface px-2 text-[11px] font-medium text-ink-secondary focus:border-violet-600 focus:outline-none cursor-pointer"
+                          >
+                            <option value="general">General</option>
+                            <option value="cv">CV / Resume</option>
+                            <option value="job_description">Job Description</option>
+                          </select>
+
+                          <button
+                            type="button"
+                            onClick={() => removeAttachment(file.id)}
+                            aria-label={`Remove ${file.name}`}
+                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-subtle hover:text-navy-900 cursor-pointer"
+                          >
+                            <X className="h-3.5 w-3.5" aria-hidden="true" />
+                          </button>
+                        </div>
                       </li>
                     );
                   })}

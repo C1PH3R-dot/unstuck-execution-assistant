@@ -146,10 +146,15 @@ export async function runTaskAnalysis(body: unknown) {
     for (const item of body.attachments.slice(0, MAX_ATTACHMENTS)) {
       if (!isRecord(item) || remainingChars <= 0) continue;
       const name = optionalString(item.name, 'attachment.name', 200) ?? 'document';
+      const rawRole = item.documentRole;
+      const documentRole =
+        rawRole === 'cv' || rawRole === 'job_description' || rawRole === 'general'
+          ? rawRole
+          : 'general';
       const text = optionalString(item.extractedText, 'attachment.extractedText', remainingChars);
       if (text) {
         sanitizedDocs.push(
-          `<untrusted_document name="${name.replace(/"/g, "'")}">\n${text}\n</untrusted_document>`
+          `<untrusted_document name="${name.replace(/"/g, "'")}" role="${documentRole}">\n${text}\n</untrusted_document>`
         );
         remainingChars -= text.length;
       }
