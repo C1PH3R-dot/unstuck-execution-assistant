@@ -678,15 +678,15 @@ export function TaskWorkspacePage({
                           {file.name}
                         </p>
                         <p className="text-[11px] text-ink-muted tabular-nums">
-                          {file.sizeLabel} · Metadata attached only
+                          {file.sizeLabel} ·{' '}
+                          {file.extractedText ? 'Text extracted' : 'Metadata only'}
                         </p>
                       </div>
                     </li>
                   ))}
                 </ul>
                 <p className="text-[11px] text-ink-muted">
-                  Document contents are not parsed in this prototype (planned
-                  via Sarvam Vision / Document AI).
+                  Document roles are saved with this task.
                 </p>
               </div>
             )}

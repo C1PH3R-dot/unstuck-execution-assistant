@@ -1,10 +1,12 @@
 import type {
   CreateTaskInput,
   DeliverableType,
+  InternshipCvAnalysis,
   RescuePlan,
   RescueRequestInput,
   Responsibility,
   TaskAnalysis,
+  TaskAttachment,
 } from '../../types';
 import type {
   GeneratedDeliverableDraft,
@@ -93,6 +95,54 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
         attachments:
           attachmentsPayload.length > 0 ? attachmentsPayload : undefined,
       }
+    );
+  },
+
+  async analyzeInternshipCv(
+    attachments: TaskAttachment[]
+  ): Promise<InternshipCvAnalysis> {
+    const MAX_ATTACHMENTS = 4;
+    const MAX_COMBINED_CHARS = 12_000;
+    const attachmentsPayload: Array<{
+      name: string;
+      documentRole: 'cv' | 'job_description' | 'general';
+      extractedText: string;
+    }> = [];
+    let remainingChars = MAX_COMBINED_CHARS;
+    const relevantAttachments = attachments
+      .filter(
+        (attachment) =>
+          (attachment.documentRole === 'cv' ||
+            attachment.documentRole === 'job_description') &&
+          typeof attachment.extractedText === 'string' &&
+          attachment.extractedText.trim().length > 0
+      )
+      .slice(0, MAX_ATTACHMENTS);
+    const maxCharsPerAttachment = Math.floor(
+      MAX_COMBINED_CHARS / Math.max(relevantAttachments.length, 1)
+    );
+
+    for (const attachment of relevantAttachments) {
+      if (attachmentsPayload.length >= MAX_ATTACHMENTS || remainingChars <= 0) {
+        break;
+      }
+      const text = attachment.extractedText?.trim();
+      if (!text) continue;
+      const slicedText = text.slice(
+        0,
+        Math.min(maxCharsPerAttachment, remainingChars)
+      );
+      attachmentsPayload.push({
+        name: attachment.name,
+        documentRole: attachment.documentRole ?? 'general',
+        extractedText: slicedText,
+      });
+      remainingChars -= slicedText.length;
+    }
+
+    return postTaskIntelligence<InternshipCvAnalysis>(
+      '/api/task-intelligence/internship-cv-analysis',
+      {attachments: attachmentsPayload}
     );
   },
 

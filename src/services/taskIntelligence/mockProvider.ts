@@ -2,10 +2,12 @@ import type {
   CreateTaskInput,
   DeliverableType,
   ExecutionStep,
+  InternshipCvAnalysis,
   RescuePlan,
   RescueRequestInput,
   Responsibility,
   TaskAnalysis,
+  TaskAttachment,
   TaskCategory,
   TaskPriority,
 } from '../../types';
@@ -13,8 +15,63 @@ import type {
   GeneratedDeliverableDraft,
   TaskIntelligenceProvider,
 } from './types';
+import {
+  classifyQualificationEvidence,
+  findQualificationEvidence,
+} from './evidence';
 
 const PROVIDER_NOTE = 'Simulated locally · Replaceable with Sarvam 105B';
+
+function getMockRequirements(jobDescription: string): string[] {
+  const bulletRequirements = jobDescription
+    .split(/\r?\n/)
+    .map((line) => line.trim())
+    .filter((line) => /^(?:[-*•]|\d+[.)])\s+/.test(line))
+    .map((line) => line.replace(/^(?:[-*•]|\d+[.)])\s+/, '').trim())
+    .filter(Boolean);
+  if (bulletRequirements.length > 0) {
+    return [...new Set(bulletRequirements)];
+  }
+
+  const requirementsLine = jobDescription.match(
+    /(?:^|\n)\s*(?:requirements?|qualifications?)\s*:\s*([^\n]+)/i
+  );
+  if (!requirementsLine?.[1]) return [];
+  return [...new Set(requirementsLine[1].split(';').map((item) => item.trim()).filter(Boolean))];
+}
+
+function getMockDocumentTexts(attachments: TaskAttachment[]): {
+  cvText: string;
+  jobDescriptionText: string;
+} {
+  const MAX_ATTACHMENTS = 4;
+  const MAX_COMBINED_CHARS = 12_000;
+  const relevantAttachments = attachments
+    .filter(
+      (attachment) =>
+        (attachment.documentRole === 'cv' ||
+          attachment.documentRole === 'job_description') &&
+        typeof attachment.extractedText === 'string' &&
+        attachment.extractedText.trim().length > 0
+    )
+    .slice(0, MAX_ATTACHMENTS);
+  const maxCharsPerAttachment = Math.floor(
+    MAX_COMBINED_CHARS / Math.max(relevantAttachments.length, 1)
+  );
+  const cvDocuments: string[] = [];
+  const jobDescriptionDocuments: string[] = [];
+
+  for (const attachment of relevantAttachments) {
+    const text = attachment.extractedText?.trim().slice(0, maxCharsPerAttachment);
+    if (!text) continue;
+    if (attachment.documentRole === 'cv') cvDocuments.push(text);
+    else jobDescriptionDocuments.push(text);
+  }
+  return {
+    cvText: cvDocuments.join('\n'),
+    jobDescriptionText: jobDescriptionDocuments.join('\n'),
+  };
+}
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
@@ -792,6 +849,77 @@ export const mockTaskIntelligenceProvider: TaskIntelligenceProvider = {
       ...result,
       analyzedAt: new Date().toISOString(),
       providerLabel: PROVIDER_NOTE,
+    };
+  },
+
+  async analyzeInternshipCv(
+    attachments: TaskAttachment[]
+  ): Promise<InternshipCvAnalysis> {
+    const {cvText, jobDescriptionText} = getMockDocumentTexts(attachments);
+    if (!cvText || !jobDescriptionText) {
+      throw new Error(
+        'Attach extracted CV and job-description documents with their roles selected.'
+      );
+    }
+
+    const qualifications = getMockRequirements(jobDescriptionText);
+    if (qualifications.length === 0) {
+      throw new Error(
+        'No explicit requirements were found in a requirements or qualifications section.'
+      );
+    }
+    if (qualifications.length > 30) {
+      throw new Error('The mock comparison supports at most 30 requirements.');
+    }
+
+    const requiredQualifications = qualifications.map((qualification) => ({
+      qualification,
+      jobDescriptionEvidence: qualification,
+    }));
+    const matchedQualifications: InternshipCvAnalysis['matchedQualifications'] = [];
+    const missingQualifications: string[] = [];
+    const unclearQualifications: InternshipCvAnalysis['unclearQualifications'] = [];
+    const cvImprovementSuggestions: InternshipCvAnalysis['cvImprovementSuggestions'] = [];
+
+    for (const {qualification} of requiredQualifications) {
+      const classification = classifyQualificationEvidence(
+        qualification,
+        cvText
+      );
+      const cvEvidence = findQualificationEvidence(qualification, cvText);
+      if (classification === 'supported' && cvEvidence) {
+        matchedQualifications.push({qualification, cvEvidence});
+      } else if (classification !== 'missing') {
+        unclearQualifications.push({
+          qualification,
+          reason:
+            classification === 'contradicted'
+              ? 'The CV contains evidence that contradicts this qualification.'
+              : 'The CV contains partial or ambiguous evidence that needs clarification.',
+        });
+        cvImprovementSuggestions.push({
+          qualification,
+          suggestion:
+            'If you have more detail, clarify it with a specific, truthful example.',
+        });
+      } else {
+        missingQualifications.push(qualification);
+        cvImprovementSuggestions.push({
+          qualification,
+          suggestion:
+            'If accurate, add a specific, truthful example related to this requirement.',
+        });
+      }
+    }
+
+    return {
+      requiredQualifications,
+      matchedQualifications,
+      missingQualifications,
+      unclearQualifications,
+      cvImprovementSuggestions,
+      analyzedAt: new Date().toISOString(),
+      providerLabel: 'Local deterministic mock',
     };
   },
 

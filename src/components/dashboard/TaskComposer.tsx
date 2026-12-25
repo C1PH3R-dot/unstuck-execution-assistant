@@ -13,12 +13,14 @@ import {
 import {TASK_CATEGORIES} from '../../data';
 import {
   getDocumentProcessingProvider,
+  analyzeInternshipCv,
   uploadDocument,
   validateDocumentFile,
 } from '../../services';
 import type {
   CreateTaskInput,
   DocumentRole,
+  InternshipCvAnalysis,
   TaskAttachment,
   TaskCategory,
 } from '../../types';
@@ -43,6 +45,9 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   const [category, setCategory] = useState<TaskCategory>('Career');
   const [deadline, setDeadline] = useState('');
   const [attachments, setAttachments] = useState<TaskAttachment[]>([]);
+  const [cvAnalysis, setCvAnalysis] = useState<InternshipCvAnalysis | null>(null);
+  const [cvAnalysisError, setCvAnalysisError] = useState<string | null>(null);
+  const [isAnalyzingCv, setIsAnalyzingCv] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
@@ -52,6 +57,14 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   const hasDraft =
     rawInput.trim().length > 0 || deadline.length > 0 || attachments.length > 0;
   const isUploading = pendingUploads.length > 0;
+  const hasCvAndJobDescription =
+    attachments.some(
+      (item) => item.documentRole === 'cv' && item.extractedText?.trim()
+    ) &&
+    attachments.some(
+      (item) =>
+        item.documentRole === 'job_description' && item.extractedText?.trim()
+    );
 
   const handleFileChange = async (event: ChangeEvent<HTMLInputElement>) => {
     const fileList = event.target.files;
@@ -83,6 +96,8 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
             )
           );
         });
+        setCvAnalysisError(null);
+        setCvAnalysis(null);
         setAttachments((prev) => [...prev, attachment]);
       } catch (error) {
         setUploadError(
@@ -97,6 +112,8 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   };
 
   const removeAttachment = (attachmentId: string) => {
+    setCvAnalysis(null);
+    setCvAnalysisError(null);
     setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
   };
 
@@ -104,9 +121,26 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
     setRawInput('');
     setDeadline('');
     setAttachments([]);
+    setCvAnalysis(null);
+    setCvAnalysisError(null);
     setUploadError(null);
     setFormError(null);
     setVoiceNoteVisible(false);
+  };
+
+  const handleInternshipCvAnalysis = async () => {
+    setIsAnalyzingCv(true);
+    setCvAnalysis(null);
+    setCvAnalysisError(null);
+    try {
+      setCvAnalysis(await analyzeInternshipCv(attachments));
+    } catch (error) {
+      setCvAnalysisError(
+        error instanceof Error ? error.message : 'CV comparison failed.'
+      );
+    } finally {
+      setIsAnalyzingCv(false);
+    }
   };
 
   const handleSubmit = async (event: FormEvent) => {
@@ -303,6 +337,8 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                             value={file.documentRole ?? 'general'}
                             onChange={(e) => {
                               const role = e.target.value as DocumentRole;
+                              setCvAnalysis(null);
+                              setCvAnalysisError(null);
                               setAttachments((prev) =>
                                 prev.map((item) =>
                                   item.id === file.id
@@ -332,12 +368,100 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                   })}
                 </ul>
                 <p className="text-[11px] text-ink-muted">
-                  Documents are stored with the task as reference metadata only. Text
-                  extraction is not active yet (planned via Sarvam Vision / Document AI).
+                  Extracted document text can be compared when a CV and job
+                  description role are selected.
                 </p>
               </div>
             )}
           </div>
+        )}
+
+        {(cvAnalysis || cvAnalysisError) && (
+          <section
+            aria-label="Internship CV comparison"
+            className="space-y-3 border-t border-border-subtle pt-4"
+          >
+            {cvAnalysisError && (
+              <p role="alert" className="text-xs font-medium text-danger-ink">
+                {cvAnalysisError}
+              </p>
+            )}
+            {cvAnalysis && (
+              <>
+                <h3 className="text-sm font-semibold text-navy-900">
+                  CV comparison
+                </h3>
+                <p className="text-[11px] text-ink-muted">
+                  Matches include exact CV text. Suggestions are conditional;
+                  only add details that are accurate.
+                </p>
+                <div className="grid gap-3 sm:grid-cols-2">
+                  <div>
+                    <h4 className="text-xs font-semibold text-ink-secondary">
+                      Required qualifications
+                    </h4>
+                    <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
+                      {cvAnalysis.requiredQualifications.map((item) => (
+                        <li key={item.qualification}>{item.qualification}</li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-semibold text-ink-secondary">
+                      Matched in CV
+                    </h4>
+                    <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
+                      {cvAnalysis.matchedQualifications.map((item) => (
+                        <li key={item.qualification}>
+                          {item.qualification}{' '}
+                          <span className="text-ink-muted">“{item.cvEvidence}”</span>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-semibold text-ink-secondary">
+                      Missing from the CV
+                    </h4>
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      No supporting evidence was found in the provided CV text.
+                    </p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
+                      {cvAnalysis.missingQualifications.map((item) => <li key={item}>{item}</li>)}
+                    </ul>
+                  </div>
+                  <div>
+                    <h4 className="text-xs font-semibold text-ink-secondary">
+                      Unclear from the CV
+                    </h4>
+                    <p className="mt-1 text-[11px] text-ink-muted">
+                      The extracted CV text is too sparse or ambiguous to assess these.
+                    </p>
+                    <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
+                      {cvAnalysis.unclearQualifications.map((item) => (
+                        <li key={item.qualification}>{item.qualification}: {item.reason}</li>
+                      ))}
+                    </ul>
+                  </div>
+                </div>
+                <div>
+                  <h4 className="text-xs font-semibold text-ink-secondary">
+                    CV improvement suggestions
+                  </h4>
+                  <ul className="mt-1 list-disc space-y-1 pl-4 text-xs text-ink-secondary">
+                    {cvAnalysis.cvImprovementSuggestions.map((item, index) => (
+                    <li key={`${item.qualification}-${index}`}>
+                      {item.suggestion}
+                    </li>
+                    ))}
+                  </ul>
+                </div>
+                <p className="text-[11px] text-ink-muted">
+                  {cvAnalysis.providerLabel}
+                </p>
+              </>
+            )}
+          </section>
         )}
 
         {isSubmitting && (
@@ -385,6 +509,18 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
           </div>
 
           <div className="flex items-center gap-2">
+            {hasCvAndJobDescription && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                loading={isAnalyzingCv}
+                disabled={isSubmitting || isUploading || isAnalyzingCv}
+                onClick={handleInternshipCvAnalysis}
+              >
+                Compare CV to role
+              </Button>
+            )}
             {hasDraft && !isSubmitting && (
               <Button variant="ghost" size="sm" onClick={handleReset}>
                 Cancel

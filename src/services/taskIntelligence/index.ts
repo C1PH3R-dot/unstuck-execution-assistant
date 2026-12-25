@@ -2,10 +2,12 @@ import {ExecutionStatus} from '../../types';
 import type {
   CreateTaskInput,
   DeliverableType,
+  InternshipCvAnalysis,
   RescuePlan,
   RescueRequestInput,
   Responsibility,
   TaskAnalysis,
+  TaskAttachment,
 } from '../../types';
 import {mockTaskIntelligenceProvider} from './mockProvider';
 import {sarvamTaskIntelligenceProvider} from './sarvamProvider';
@@ -65,6 +67,12 @@ function deriveTitle(rawInput: string): string {
 
 export async function analyzeTask(input: CreateTaskInput): Promise<TaskAnalysis> {
   return activeProvider.analyzeTask(input);
+}
+
+export async function analyzeInternshipCv(
+  attachments: TaskAttachment[]
+): Promise<InternshipCvAnalysis> {
+  return activeProvider.analyzeInternshipCv(attachments);
 }
 
 export async function generateRescuePlan(

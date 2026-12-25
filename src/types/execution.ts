@@ -77,6 +77,36 @@ export interface TaskAnalysis {
   providerLabel: string;
 }
 
+export interface InternshipRequirement {
+  qualification: string;
+  jobDescriptionEvidence: string;
+}
+
+export interface MatchedInternshipQualification {
+  qualification: string;
+  cvEvidence: string;
+}
+
+export interface UnclearInternshipQualification {
+  qualification: string;
+  reason: string;
+}
+
+export interface CvImprovementSuggestion {
+  qualification: string;
+  suggestion: string;
+}
+
+export interface InternshipCvAnalysis {
+  requiredQualifications: InternshipRequirement[];
+  matchedQualifications: MatchedInternshipQualification[];
+  missingQualifications: string[];
+  unclearQualifications: UnclearInternshipQualification[];
+  cvImprovementSuggestions: CvImprovementSuggestion[];
+  analyzedAt: string;
+  providerLabel: string;
+}
+
 export interface RescueDeliverable {
   title: string;
   type: DeliverableType;

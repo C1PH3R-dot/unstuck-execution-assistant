@@ -1,10 +1,12 @@
 import type {
   CreateTaskInput,
   DeliverableType,
+  InternshipCvAnalysis,
   RescuePlan,
   RescueRequestInput,
   Responsibility,
   TaskAnalysis,
+  TaskAttachment,
 } from '../../types';
 
 export interface GeneratedDeliverableDraft {
@@ -24,6 +26,9 @@ export interface TaskIntelligenceProvider {
   readonly id: string;
   readonly displayName: string;
   analyzeTask(input: CreateTaskInput): Promise<TaskAnalysis>;
+  analyzeInternshipCv(
+    attachments: TaskAttachment[]
+  ): Promise<InternshipCvAnalysis>;
   generateRescuePlan(input: RescueRequestInput): Promise<RescuePlan>;
   generateDeliverable(
     task: Responsibility,

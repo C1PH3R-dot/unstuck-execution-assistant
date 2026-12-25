@@ -11,6 +11,7 @@ import {
 import {extractDocumentWithSarvam} from './server/services/sarvamDocumentClient.ts';
 import {
   runDeliverableDraft,
+  runInternshipCvAnalysis,
   runRescuePlan,
   runTaskAnalysis,
 } from './server/services/taskIntelligenceService.ts';
@@ -165,6 +166,10 @@ async function startServer(): Promise<void> {
   }
 
   app.post('/api/task-intelligence/analyze', handleTaskIntelRoute(runTaskAnalysis));
+  app.post(
+    '/api/task-intelligence/internship-cv-analysis',
+    handleTaskIntelRoute(runInternshipCvAnalysis)
+  );
   app.post('/api/task-intelligence/rescue', handleTaskIntelRoute(runRescuePlan));
   app.post(
     '/api/task-intelligence/deliverable',
