@@ -58,7 +58,7 @@ export function PageHeader({
               {eyebrow}
             </div>
           )}
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-navy-900 leading-[1.12]">
+          <h1 className="font-display text-[28px] sm:text-[34px] font-semibold tracking-tight text-navy-900 leading-[1.14]">
             {title}
           </h1>
           {description && (

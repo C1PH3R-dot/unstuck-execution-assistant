@@ -10,11 +10,11 @@ export interface CardProps extends HTMLAttributes<HTMLDivElement> {
 }
 
 const variantClasses: Record<CardVariant, string> = {
-  default: 'bg-surface text-ink border border-border-subtle shadow-card',
-  subtle: 'bg-surface-subtle text-ink border border-transparent',
+  default: 'bg-surface text-ink border border-border-subtle shadow-card ring-1 ring-inset ring-black/[0.02]',
+  subtle: 'bg-surface-subtle text-ink border border-border-subtle/60',
   navy: 'bg-navy-900 text-ink-on-dark border border-navy-800 shadow-elevated',
   interactive:
-    'bg-surface text-ink border border-border-subtle shadow-card transition-[border-color,box-shadow,transform] duration-150 ease-[var(--ease-restrained)] hover:border-violet-200 hover:shadow-elevated hover:-translate-y-0.5',
+    'bg-surface text-ink border border-border-subtle shadow-card ring-1 ring-inset ring-black/[0.02] transition-[border-color,box-shadow,transform] duration-150 ease-[var(--ease-restrained)] hover:border-violet-200 hover:shadow-elevated hover:-translate-y-0.5',
 };
 
 const paddingClasses: Record<CardPadding, string> = {
