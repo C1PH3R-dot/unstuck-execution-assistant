@@ -2,8 +2,8 @@ const SARVAM_CHAT_COMPLETIONS_URL = 'https://api.sarvam.ai/v2/chat/completions';
 const DEFAULT_SARVAM_MODEL = 'sarvam-105b';
 const DEFAULT_TIMEOUT_MS = 15_000;
 const MAX_TIMEOUT_MS = 30_000;
-const DEFAULT_MAX_TOKENS = 256;
-const MAX_ALLOWED_TOKENS = 2048;
+const DEFAULT_MAX_TOKENS = 900;
+const MAX_ALLOWED_TOKENS = 4096;
 
 export interface SarvamChatMessage {
   role: 'system' | 'user' | 'assistant';
@@ -15,6 +15,7 @@ export interface SarvamCompletionOptions {
   maxTokens?: number;
   temperature?: number;
   timeoutMs?: number;
+  reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
 }
 
 export interface SarvamCompletionResult {
@@ -85,6 +86,8 @@ export async function createSarvamChatCompletion(
       ? Math.min(1, Math.max(0, options.temperature))
       : 0.2;
 
+  const reasoningEffort = options.reasoningEffort ?? 'none';
+
   const controller = new AbortController();
   const timeoutId = setTimeout(() => controller.abort(), timeoutMs);
 
@@ -101,6 +104,7 @@ export async function createSarvamChatCompletion(
         messages: options.messages,
         max_tokens: maxTokens,
         temperature,
+        reasoning_effort: reasoningEffort,
       }),
       signal: controller.signal,
     });
@@ -130,15 +134,30 @@ export async function createSarvamChatCompletion(
     throw new SarvamClientError('Invalid JSON response from Sarvam.', 502);
   }
 
-  const content =
+  const choices =
     typeof payload === 'object' &&
     payload !== null &&
     'choices' in payload &&
-    Array.isArray((payload as {choices: unknown[]}).choices) &&
-    (payload as {choices: Array<{message?: {content?: unknown}}>}).choices[0]?.message?.content;
+    Array.isArray((payload as {choices: unknown}).choices)
+      ? (payload as {choices: Array<{finish_reason?: unknown; message?: {content?: unknown}}>}).choices
+      : null;
+
+  if (!choices || choices.length === 0) {
+    throw new SarvamClientError('Unexpected response format from Sarvam: missing choices.', 502);
+  }
+
+  const firstChoice = choices[0];
+  const finishReason =
+    typeof firstChoice?.finish_reason === 'string' && firstChoice.finish_reason.trim().length > 0
+      ? firstChoice.finish_reason.trim()
+      : 'unknown';
+  const content = firstChoice?.message?.content;
 
   if (typeof content !== 'string' || content.trim().length === 0) {
-    throw new SarvamClientError('Unexpected response format from Sarvam.', 502);
+    throw new SarvamClientError(
+      `Sarvam returned empty content (finish_reason: ${finishReason}).`,
+      502
+    );
   }
 
   return {

@@ -1,8 +1,15 @@
-import type {TaskAttachment} from '../../types';
+import type {DocumentExtractionStatus, TaskAttachment} from '../../types';
 
 export interface DocumentValidationResult {
   valid: boolean;
   error?: string;
+}
+
+export interface DocumentExtractionResult {
+  extractionStatus: DocumentExtractionStatus;
+  extractedText?: string;
+  extractionError?: string;
+  providerLabel?: string;
 }
 
 /**

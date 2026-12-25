@@ -27,6 +27,12 @@ export const DELIVERABLE_TYPE_LABELS: Record<DeliverableType, string> = {
   'report-outline': 'Report outline & project checklist',
 };
 
+export type DocumentExtractionStatus =
+  | 'pending'
+  | 'extracted'
+  | 'failed'
+  | 'pending_integration';
+
 export interface TaskAttachment {
   id: string;
   name: string;
@@ -34,8 +40,11 @@ export interface TaskAttachment {
   sizeBytes: number;
   sizeLabel: string;
   uploadedAt: string;
-  extractionStatus: 'pending_integration';
+  extractionStatus: DocumentExtractionStatus;
   note: string;
+  extractedText?: string;
+  extractionError?: string;
+  providerLabel?: string;
 }
 
 export interface ExecutionStep {

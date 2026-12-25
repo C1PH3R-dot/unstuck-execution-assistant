@@ -8,6 +8,11 @@ import {
   getSarvamConfigStatus,
   SarvamClientError,
 } from './server/services/sarvamClient.ts';
+import {
+  runDeliverableDraft,
+  runRescuePlan,
+  runTaskAnalysis,
+} from './server/services/taskIntelligenceService.ts';
 
 const currentDir = path.dirname(fileURLToPath(import.meta.url));
 const isProduction = process.env.NODE_ENV === 'production';
@@ -41,6 +46,30 @@ function resolvePort(rawPort: string | undefined): number {
 async function startServer(): Promise<void> {
   const app = express();
   app.disable('x-powered-by');
+  app.use(express.json({limit: '32kb'}));
+  app.use(
+    (
+      err: unknown,
+      _req: express.Request,
+      res: express.Response,
+      next: express.NextFunction
+    ) => {
+      if (err instanceof SyntaxError && 'status' in err) {
+        res.status(400).json({error: 'Invalid JSON request body.'});
+        return;
+      }
+      if (
+        typeof err === 'object' &&
+        err !== null &&
+        'type' in err &&
+        (err as {type?: string}).type === 'entity.too.large'
+      ) {
+        res.status(413).json({error: 'Request payload too large.'});
+        return;
+      }
+      next(err);
+    }
+  );
 
   app.get('/api/health', (_req, res) => {
     res.json({
@@ -92,6 +121,54 @@ async function startServer(): Promise<void> {
       }
     });
   }
+
+  const TASK_INTEL_WINDOW_MS = 60_000;
+  const TASK_INTEL_MAX_REQUESTS = 20;
+  const taskIntelBuckets = new Map<string, number[]>();
+
+  function isTaskIntelRateLimited(clientKey: string): boolean {
+    const now = Date.now();
+    const recent = (taskIntelBuckets.get(clientKey) ?? []).filter(
+      (timestamp) => now - timestamp < TASK_INTEL_WINDOW_MS
+    );
+    if (recent.length >= TASK_INTEL_MAX_REQUESTS) {
+      taskIntelBuckets.set(clientKey, recent);
+      return true;
+    }
+    recent.push(now);
+    taskIntelBuckets.set(clientKey, recent);
+    return false;
+  }
+
+  function handleTaskIntelRoute(
+    handler: (body: unknown) => Promise<unknown>
+  ): express.RequestHandler {
+    return async (req, res) => {
+      if (isTaskIntelRateLimited(req.ip || 'unknown')) {
+        res.status(429).json({
+          error: 'Rate limit exceeded. Please wait a minute before trying again.',
+        });
+        return;
+      }
+      try {
+        const result = await handler(req.body);
+        res.json(result);
+      } catch (error: unknown) {
+        if (error instanceof SarvamClientError) {
+          res.status(error.statusCode).json({error: error.message});
+          return;
+        }
+        res.status(500).json({error: 'Unexpected server error.'});
+      }
+    };
+  }
+
+  app.post('/api/task-intelligence/analyze', handleTaskIntelRoute(runTaskAnalysis));
+  app.post('/api/task-intelligence/rescue', handleTaskIntelRoute(runRescuePlan));
+  app.post(
+    '/api/task-intelligence/deliverable',
+    handleTaskIntelRoute(runDeliverableDraft)
+  );
 
   app.use('/api', (_req, res) => {
     res.status(404).json({error: 'API route not found'});

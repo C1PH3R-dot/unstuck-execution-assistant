@@ -8,13 +8,22 @@ import type {
   TaskAnalysis,
 } from '../../types';
 import {mockTaskIntelligenceProvider} from './mockProvider';
+import {sarvamTaskIntelligenceProvider} from './sarvamProvider';
 import type {
   GeneratedDeliverableDraft,
   TaskIntelligenceProvider,
 } from './types';
 
-// Active provider. Swap this reference with a Sarvam 105B adapter later.
-let activeProvider: TaskIntelligenceProvider = mockTaskIntelligenceProvider;
+// Active provider: Sarvam 105B via server-side proxy by default.
+// Mock provider is only used when explicitly enabled via VITE_USE_MOCK_TASK_INTELLIGENCE=true.
+const useMockProvider =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as {env?: Record<string, string | undefined>}).env
+    ?.VITE_USE_MOCK_TASK_INTELLIGENCE === 'true';
+
+let activeProvider: TaskIntelligenceProvider = useMockProvider
+  ? mockTaskIntelligenceProvider
+  : sarvamTaskIntelligenceProvider;
 
 export function setTaskIntelligenceProvider(
   provider: TaskIntelligenceProvider
@@ -103,3 +112,4 @@ export async function createStructuredTask(
 
 export * from './types';
 export {mockTaskIntelligenceProvider} from './mockProvider';
+export {sarvamTaskIntelligenceProvider} from './sarvamProvider';
