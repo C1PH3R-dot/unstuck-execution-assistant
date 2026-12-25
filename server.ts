@@ -8,6 +8,7 @@ import {
   getSarvamConfigStatus,
   SarvamClientError,
 } from './server/services/sarvamClient.ts';
+import {extractDocumentWithSarvam} from './server/services/sarvamDocumentClient.ts';
 import {
   runDeliverableDraft,
   runRescuePlan,
@@ -168,6 +169,73 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/task-intelligence/deliverable',
     handleTaskIntelRoute(runDeliverableDraft)
+  );
+
+  const DOC_EXTRACT_WINDOW_MS = 60_000;
+  const DOC_EXTRACT_MAX_REQUESTS = 10;
+  const docExtractBuckets = new Map<string, number[]>();
+
+  function isDocExtractRateLimited(clientKey: string): boolean {
+    const now = Date.now();
+    const recent = (docExtractBuckets.get(clientKey) ?? []).filter(
+      (timestamp) => now - timestamp < DOC_EXTRACT_WINDOW_MS
+    );
+    if (recent.length >= DOC_EXTRACT_MAX_REQUESTS) {
+      docExtractBuckets.set(clientKey, recent);
+      return true;
+    }
+    recent.push(now);
+    docExtractBuckets.set(clientKey, recent);
+    return false;
+  }
+
+  app.post(
+    '/api/documents/extract',
+    express.raw({
+      type: ['application/pdf', 'image/png', 'image/jpeg'],
+      limit: '10mb',
+    }),
+    async (req, res) => {
+      if (isDocExtractRateLimited(req.ip || 'unknown')) {
+        res.status(429).json({
+          error: 'Rate limit exceeded for document extraction. Please wait a minute.',
+        });
+        return;
+      }
+
+      const contentType = req.headers['content-type']?.split(';')[0]?.trim() || '';
+      const rawFileName = req.headers['x-file-name'];
+      let fileName = 'document';
+      if (typeof rawFileName === 'string' && rawFileName.trim().length > 0) {
+        try {
+          fileName = decodeURIComponent(rawFileName.trim()).slice(0, 200);
+        } catch {
+          fileName = rawFileName.trim().slice(0, 200);
+        }
+      }
+
+      if (!Buffer.isBuffer(req.body)) {
+        res.status(400).json({
+          error: 'Unsupported or missing binary file body. Send PDF, PNG, or JPEG.',
+        });
+        return;
+      }
+
+      try {
+        const result = await extractDocumentWithSarvam({
+          fileBuffer: req.body,
+          fileName,
+          mimeType: contentType,
+        });
+        res.json(result);
+      } catch (error: unknown) {
+        if (error instanceof SarvamClientError) {
+          res.status(error.statusCode).json({error: error.message});
+          return;
+        }
+        res.status(500).json({error: 'Unexpected error during document extraction.'});
+      }
+    }
   );
 
   app.use('/api', (_req, res) => {

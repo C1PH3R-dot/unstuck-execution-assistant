@@ -1,9 +1,15 @@
 import {mockDocumentProcessingProvider} from './mockProvider';
+import {sarvamDocumentProcessingProvider} from './sarvamProvider';
 import type {DocumentProcessingProvider} from './types';
 
-// Active provider. Swap with a Sarvam Vision / Document AI adapter later.
-let activeDocumentProvider: DocumentProcessingProvider =
-  mockDocumentProcessingProvider;
+const useMockDocumentProvider =
+  typeof import.meta !== 'undefined' &&
+  (import.meta as {env?: Record<string, string | undefined>}).env
+    ?.VITE_USE_MOCK_DOCUMENT_PROCESSING === 'true';
+
+let activeDocumentProvider: DocumentProcessingProvider = useMockDocumentProvider
+  ? mockDocumentProcessingProvider
+  : sarvamDocumentProcessingProvider;
 
 export function setDocumentProcessingProvider(
   provider: DocumentProcessingProvider
@@ -28,3 +34,4 @@ export function uploadDocument(
 
 export * from './types';
 export {mockDocumentProcessingProvider} from './mockProvider';
+export {sarvamDocumentProcessingProvider} from './sarvamProvider';

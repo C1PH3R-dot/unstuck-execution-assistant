@@ -60,12 +60,30 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
   displayName: 'Sarvam 105B (server-side)',
 
   async analyzeTask(input: CreateTaskInput): Promise<TaskAnalysis> {
+    const MAX_ATTACHMENTS = 4;
+    const MAX_COMBINED_CHARS = 12_000;
+    const attachmentsPayload: Array<{name: string; extractedText: string}> = [];
+    let remainingChars = MAX_COMBINED_CHARS;
+
+    for (const att of input.attachments ?? []) {
+      if (attachmentsPayload.length >= MAX_ATTACHMENTS || remainingChars <= 0) {
+        break;
+      }
+      const text = att.extractedText?.trim();
+      if (!text) continue;
+      const slice = text.slice(0, remainingChars);
+      attachmentsPayload.push({name: att.name, extractedText: slice});
+      remainingChars -= slice.length;
+    }
+
     return postTaskIntelligence<TaskAnalysis>(
       '/api/task-intelligence/analyze',
       {
         rawInput: input.rawInput,
         category: input.category,
         deadline: input.deadline,
+        attachments:
+          attachmentsPayload.length > 0 ? attachmentsPayload : undefined,
       }
     );
   },
