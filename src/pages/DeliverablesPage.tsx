@@ -338,7 +338,7 @@ export function DeliverablesPage({
           <CardTitle>Generate a new deliverable draft</CardTitle>
           <CardDescription>
             Choose an originating task and deliverable format. Content is
-            created locally by the mock intelligence service.
+            generated with Sarvam 105B.
           </CardDescription>
         </CardHeader>
 

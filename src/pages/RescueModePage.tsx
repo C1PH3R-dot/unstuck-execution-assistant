@@ -366,7 +366,7 @@ export function RescueModePage({
 
           <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-5">
             <span className="text-[11px] text-ink-muted">
-              Local mock analysis · Replaceable with Sarvam 105B later
+              {plan?.providerLabel ?? 'Sarvam 105B (server-side)'}
             </span>
             <Button
               variant="accent"

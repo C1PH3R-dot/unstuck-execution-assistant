@@ -323,7 +323,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
             aria-live="polite"
             className="rounded-xl border border-violet-200 bg-violet-50 px-4 py-3 text-xs text-violet-700"
           >
-            Analyzing your task with the local mock intelligence service and building your workspace…
+            Analyzing your task with Sarvam 105B and building your workspace…
           </div>
         )}
 
@@ -389,7 +389,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
         >
           {voiceNoteVisible
             ? 'Voice capture is coming soon (planned via Saaras v4). Type your task or attach a PDF, PNG, or JPG above for now.'
-            : 'Accepts PDF, PNG, or JPG up to 10 MB · Analysis runs locally with mock data (no external AI API connected).'}
+            : 'Accepts PDF, PNG, or JPG up to 10 MB · Task analysis is powered by Sarvam 105B (document content extraction via Sarvam Document AI is not yet integrated).'}
         </p>
       </form>
     </Card>
