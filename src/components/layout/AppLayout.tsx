@@ -18,6 +18,7 @@ export function AppLayout({
   children,
 }: AppLayoutProps) {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarExpanded, setDesktopSidebarExpanded] = useState(false);
 
   useEffect(() => {
     if (!mobileMenuOpen) return;
@@ -31,17 +32,18 @@ export function AppLayout({
   }, [mobileMenuOpen]);
 
   return (
-    <div className="min-h-screen bg-canvas text-ink">
+    <div className="app-shell">
       <AppSidebar
         currentPath={currentPath}
         onNavigate={onNavigate}
         activeTaskCount={activeTaskCount}
         mobileOpen={mobileMenuOpen}
         onCloseMobile={() => setMobileMenuOpen(false)}
+        onDesktopExpandedChange={setDesktopSidebarExpanded}
       />
 
-      <div className="flex min-h-screen flex-col lg:pl-[248px]">
-        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-border-subtle bg-surface/95 px-4 backdrop-blur-md lg:hidden">
+      <div className={`app-layout-content flex min-h-screen flex-col${desktopSidebarExpanded ? ' sidebar-expanded' : ''}`}>
+        <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-border-subtle bg-surface/95 px-4 shadow-xs backdrop-blur-xl lg:hidden">
           <button
             type="button"
             onClick={() => setMobileMenuOpen(true)}
@@ -76,8 +78,8 @@ export function AppLayout({
           {children}
         </main>
 
-        <footer className="border-t border-border-subtle bg-canvas px-5 py-5 sm:px-8">
-          <div className="mx-auto flex max-w-6xl flex-col gap-1.5 sm:flex-row sm:items-center sm:justify-between text-xs text-ink-muted">
+        <footer className="border-t border-white/15 bg-navy-950/35 px-5 py-5 backdrop-blur-xl sm:px-8">
+          <div className="mx-auto flex max-w-6xl flex-col gap-1.5 text-xs text-page-muted sm:flex-row sm:items-center sm:justify-between">
             <span>UNSTUCK · From Overwhelmed to Done.</span>
             <span>Local prototype · Saved automatically in your browser</span>
           </div>

@@ -75,15 +75,15 @@ export function DesignSystemPage({onNavigate}: DesignSystemPageProps) {
     <PageContainer className="space-y-12">
       <section className="grid gap-8 lg:grid-cols-12 lg:items-stretch">
         <div className="lg:col-span-7 flex flex-col justify-center space-y-5">
-          <p className="text-sm font-medium text-violet-700">
+          <p className="text-sm font-semibold text-violet-200">
             Visual Identity & Design System
           </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-navy-900 leading-[1.12]">
+          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink-on-dark leading-[1.12]">
             From Overwhelmed to Done.
           </h1>
-          <p className="max-w-xl text-sm sm:text-base leading-relaxed text-ink-secondary">
-            UNSTUCK uses a calm, minimalist SaaS system built on deep navy,
-            soft off-white surfaces, and restrained violet accents.
+          <p className="max-w-xl text-sm sm:text-base leading-relaxed text-page-muted">
+            UNSTUCK uses one midnight indigo atmosphere, readable glass surfaces,
+            and restrained violet accents to keep attention on your next action.
           </p>
           <div className="flex flex-wrap items-center gap-3">
             <Button
@@ -109,9 +109,9 @@ export function DesignSystemPage({onNavigate}: DesignSystemPageProps) {
               Calm precision for serious execution.
             </p>
             <div className="flex flex-wrap items-center gap-x-4 gap-y-2 border-t border-navy-800 pt-4 text-xs font-mono text-ink-on-dark-muted tabular-nums">
-              <span>#0E1525</span>
+              <span>#080D18</span>
               <span aria-hidden="true">·</span>
-              <span>#F7F8FA</span>
+              <span>Glass</span>
               <span aria-hidden="true">·</span>
               <span>#5B4FE9</span>
             </div>
@@ -126,7 +126,7 @@ export function DesignSystemPage({onNavigate}: DesignSystemPageProps) {
           onChange={setView}
           ariaLabel="Design system sections"
         />
-        <p className="text-xs text-ink-muted">
+        <p className="text-xs text-page-muted">
           Shared tokens and UI primitives used across UNSTUCK
         </p>
       </div>
@@ -135,7 +135,7 @@ export function DesignSystemPage({onNavigate}: DesignSystemPageProps) {
         <div className="space-y-12">
           <Section
             title="Color palette"
-            description="A disciplined 60-30-10 balance across off-white canvas, deep navy structure, and tasteful violet accents."
+            description="A midnight backdrop, readable glass surfaces, and a restrained violet accent system keep the interface cohesive."
           >
             <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
               {COLOR_SWATCHES.map((swatch) => (
@@ -192,7 +192,7 @@ export function DesignSystemPage({onNavigate}: DesignSystemPageProps) {
           <Section title="Buttons">
             <Card className="space-y-6">
               <div className="flex flex-wrap items-center gap-3">
-                <Button variant="primary">Primary Navy</Button>
+                <Button variant="primary">Primary Violet</Button>
                 <Button variant="accent">Violet Accent</Button>
                 <Button variant="secondary">Secondary</Button>
                 <Button variant="ghost">Ghost</Button>
@@ -282,7 +282,7 @@ export function DesignSystemPage({onNavigate}: DesignSystemPageProps) {
               <Card variant="default">
                 <CardHeader>
                   <CardTitle>Default surface</CardTitle>
-                  <CardDescription>Primary white card with hairline border.</CardDescription>
+                  <CardDescription>Translucent glass card with a soft border and restrained blur.</CardDescription>
                 </CardHeader>
                 <CardContent>
                   <Breadcrumb

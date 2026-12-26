@@ -5,10 +5,10 @@ import {WORKFLOW_LANGUAGES, type WorkflowLanguageCode} from '../../services/work
 import {useWorkflowLanguage} from '../../hooks/useWorkflowLanguage';
 import {cn} from '../../utils';
 import {Button} from './Button';
+import {ParticlesOrb} from './ParticlesOrb';
 
 const MAX_RECORDING_MS = 30_000;
 const MAX_AUDIO_BYTES = 8 * 1024 * 1024;
-const VOICE_PARTICLE_COUNT = 14;
 type VoiceMode = 'saaras' | 'dictate';
 type PendingText = {mode: 'saaras'; transcript: string; languageCode: string} | {mode: 'dictate'; result: DictationResult};
 
@@ -65,7 +65,6 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
   const [limitReached, setLimitReached] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [pendingText, setPendingText] = useState<PendingText | null>(null);
-  const [audioIntensity, setAudioIntensity] = useState(0);
   const [showVoiceOrbs, setShowVoiceOrbs] = useState(false);
   const [language, setLanguage] = useWorkflowLanguage();
   const recorderRef = useRef<MediaRecorder | null>(null);
@@ -74,6 +73,7 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
   const audioSourceRef = useRef<MediaStreamAudioSourceNode | null>(null);
   const analyserRef = useRef<AnalyserNode | null>(null);
   const analysisFrameRef = useRef<number | null>(null);
+  const audioLevelRef = useRef(0);
   const mountedRef = useRef(true);
   const startupRequestRef = useRef(0);
   const startupPendingRef = useRef(false);
@@ -99,7 +99,7 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
     if (audioContext && audioContext.state !== 'closed') {
       void audioContext.close().catch(() => undefined);
     }
-    if (resetIntensity) setAudioIntensity(0);
+    if (resetIntensity) audioLevelRef.current = 0;
   };
 
   const startAudioAnalysis = (stream: MediaStream) => {
@@ -132,7 +132,7 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
             squaredTotal += normalized * normalized;
           }
           const rms = Math.sqrt(squaredTotal / samples.length);
-          setAudioIntensity(Math.min(1, rms / 0.24));
+          audioLevelRef.current = Math.min(1, rms / 0.24);
           lastUpdate = timestamp;
         }
         analysisFrameRef.current = window.requestAnimationFrame(sampleAudio);
@@ -162,7 +162,7 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
 
   useEffect(() => {
     if (isRecording || !showVoiceOrbs) return;
-    const timeout = window.setTimeout(() => setShowVoiceOrbs(false), 300);
+    const timeout = window.setTimeout(() => setShowVoiceOrbs(false), 520);
     return () => window.clearTimeout(timeout);
   }, [isRecording, showVoiceOrbs]);
 
@@ -275,6 +275,7 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
         chunksRef.current = [];
         startedAtRef.current = Date.now();
         setElapsedMs(0);
+        audioLevelRef.current = 0;
         recorder.ondataavailable = (event) => {
           if (event.data.size > 0) chunksRef.current.push(event.data);
         };
@@ -363,42 +364,6 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
           </select>
         </label>
         <div className="relative isolate flex w-full flex-col items-stretch sm:w-auto">
-          {showVoiceOrbs && (
-            <span
-              aria-hidden="true"
-              className={`pointer-events-none relative mx-auto block h-14 w-14 overflow-visible transition-opacity duration-200 motion-reduce:transition-none ${isRecording ? 'opacity-100' : 'opacity-0'}`}
-            >
-              {Array.from({length: VOICE_PARTICLE_COUNT}, (_, index) => {
-                const angle = (index / VOICE_PARTICLE_COUNT) * 360;
-                const radius = 14 + (index % 3) * 2 + audioIntensity * 9;
-                const particleScale = 0.7 + audioIntensity * 0.75;
-                const color = ['#8b80f8', '#a99bf8', '#c49ce9', '#9189f5'][index % 4];
-                return (
-                  <span
-                    key={index}
-                    className="voice-particle motion-safe:animate-voice-particle"
-                    style={{
-                      left: '50%',
-                      top: '50%',
-                      transform: `translate(-50%, -50%) rotate(${angle}deg) translateX(${radius}px) scale(${particleScale})`,
-                      opacity: 0.45 + audioIntensity * 0.5,
-                      backgroundColor: color,
-                      boxShadow: `0 0 ${4 + audioIntensity * 10}px ${color}`,
-                      animationDelay: `${-(index % 7) * 0.37}s`,
-                    }}
-                  />
-                );
-              })}
-              <span
-                className="voice-core absolute left-1/2 top-1/2 h-4 w-4 rounded-full bg-violet-600"
-                style={{
-                  transform: `translate(-50%, -50%) scale(${0.88 + audioIntensity * 0.4})`,
-                  opacity: 0.76 + audioIntensity * 0.24,
-                  boxShadow: `0 0 ${8 + audioIntensity * 20}px ${3 + audioIntensity * 7}px rgb(91 79 233 / ${0.22 + audioIntensity * 0.38})`,
-                }}
-              />
-            </span>
-          )}
           {isRecording ? (
             <Button type="button" variant="secondary" size="md" onClick={stopRecording} className="relative z-10 w-full sm:w-auto">
               <Square className="mr-1.5 h-3.5 w-3.5 fill-current" aria-hidden="true" />Stop recording
@@ -411,6 +376,12 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
         </div>
         {isRecording && <span role="timer" className="justify-self-start rounded-lg bg-danger-bg px-2.5 py-2 font-mono text-xs font-medium tabular-nums text-danger-ink sm:justify-self-auto">{formatSeconds(elapsedMs)}</span>}
       </div>
+      {showVoiceOrbs && <div className={cn('voice-recording-panel', isRecording && 'is-open')}>
+        <div className="voice-recording-panel-inner">
+          <ParticlesOrb state={isRecording ? 'listening' : 'idle'} size={360} speed={1} colorFrom="#8b5cf6" colorTo="#f472b6" levelRef={audioLevelRef} />
+          <p role="status" className="voice-recording-status">{isRecording ? 'Recording · speak naturally' : 'Recording stopped'}</p>
+        </div>
+      </div>}
       {limitReached && <p role="status" className="text-xs text-ink-secondary">The 30-second recording limit was reached; recording stopped.</p>}
       {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-danger-ink"><span>{error}</span>{lastAudioRef.current && <Button type="button" variant="secondary" size="sm" disabled={isTranscribing} onClick={retry}><RotateCw className="mr-1 h-3 w-3" aria-hidden="true" />Retry</Button>}</div>}
       {pendingText?.mode === 'saaras' && (

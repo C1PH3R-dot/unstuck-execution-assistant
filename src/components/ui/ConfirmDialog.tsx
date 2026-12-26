@@ -49,7 +49,7 @@ export function ConfirmDialog({
         aria-hidden="true"
       />
 
-      <div className="relative z-10 w-full max-w-md rounded-2xl border border-border-subtle bg-surface p-6 shadow-elevated space-y-5">
+      <div className="glass-surface relative z-10 w-full max-w-md space-y-5 rounded-2xl border border-border-subtle p-6 shadow-elevated">
         <div className="flex items-start justify-between gap-4">
           <h2
             id="confirm-dialog-title"

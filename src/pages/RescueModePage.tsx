@@ -243,7 +243,7 @@ export function RescueModePage({
         description="Name what feels stuck, diagnose the friction without judgment, and finish one practical starting deliverable in ten minutes."
       />
 
-      <div className="flex items-center gap-2 text-xs text-ink-muted tabular-nums">
+      <div className="flex items-center gap-2 text-xs text-page-muted tabular-nums">
         {['Describe', 'Diagnose', 'Plan', 'Execute', 'Done'].map((label, idx) => {
           const num = idx + 1;
           const active = num === stepIndex;
@@ -254,16 +254,16 @@ export function RescueModePage({
                 className={cn(
                   'font-medium transition-colors',
                   active
-                    ? 'text-violet-700'
+                    ? 'text-violet-200'
                     : completed
-                      ? 'text-navy-900'
-                      : 'text-ink-muted'
+                      ? 'text-white'
+                      : 'text-page-muted/75'
                 )}
               >
                 {num}. {label}
               </span>
               {idx < 4 && (
-                <span className="text-border-strong" aria-hidden="true">
+                <span className="text-white/35" aria-hidden="true">
                   /
                 </span>
               )}

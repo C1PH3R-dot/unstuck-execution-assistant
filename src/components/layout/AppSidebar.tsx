@@ -1,3 +1,5 @@
+import {useRef, useState} from 'react';
+import type {FocusEvent} from 'react';
 import {
   CheckSquare,
   FileText,
@@ -22,6 +24,7 @@ export interface AppSidebarProps {
   activeTaskCount: number;
   mobileOpen: boolean;
   onCloseMobile: () => void;
+  onDesktopExpandedChange?: (expanded: boolean) => void;
 }
 
 function renderRouteIcon(iconName: RouteDefinition['iconName'], className: string) {
@@ -57,16 +60,22 @@ function SidebarContent({
   activeTaskCount,
   showCloseButton,
   onCloseMobile,
-}: AppSidebarProps & {showCloseButton?: boolean}) {
+  expanded,
+}: AppSidebarProps & {showCloseButton?: boolean; expanded: boolean}) {
   const handleSelect = (path: string) => {
     onNavigate(path);
     onCloseMobile();
   };
 
   return (
-    <div className="flex h-full flex-col justify-between bg-surface">
+    <div className="sidebar-glass flex h-full flex-col justify-between">
       <div className="flex flex-col gap-6 p-5">
-        <div className="flex items-center justify-between gap-2">
+        <div
+          className={cn(
+            'sidebar-brand flex items-center justify-between gap-2',
+            !expanded && 'justify-center'
+          )}
+        >
           <Link
             to="/"
             onNavigate={handleSelect}
@@ -96,25 +105,33 @@ function SidebarContent({
                 to={route.path}
                 onNavigate={handleSelect}
                 aria-current={active ? 'page' : undefined}
+                aria-label={route.path === '/tasks' ? `${route.label}, ${activeTaskCount} active` : route.label}
+                title={route.label}
                 className={cn(
-                  'flex h-10 items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium transition-colors duration-150',
+                  'sidebar-nav-link flex h-10 items-center justify-between gap-3 rounded-xl px-3 text-sm font-medium transition-[color,background-color,border-radius] duration-150',
+                  !expanded && 'sidebar-nav-link-compact',
                   active
                     ? 'bg-violet-50 text-violet-700'
                     : 'text-ink-secondary hover:bg-surface-subtle hover:text-navy-900'
                 )}
               >
-                <span className="inline-flex items-center gap-3 min-w-0">
+                <span className="inline-flex min-w-0 items-center gap-3">
                   {renderRouteIcon(
                     route.iconName,
                     cn('h-4 w-4 shrink-0', active ? 'text-violet-600' : 'text-ink-muted')
                   )}
-                  <span className="truncate">{route.label}</span>
+                  <span className={cn('sidebar-label truncate', expanded && 'sidebar-label-expanded')}>
+                    {route.label}
+                  </span>
                 </span>
 
                 {route.path === '/tasks' && activeTaskCount > 0 && (
                   <span
                     className={cn(
+                      'sidebar-label',
                       'text-xs font-mono tabular-nums',
+                      expanded && 'sidebar-label-expanded',
+                      !expanded && 'sidebar-count-compact',
                       active ? 'text-violet-700' : 'text-ink-muted'
                     )}
                   >
@@ -126,13 +143,16 @@ function SidebarContent({
           })}
         </nav>
 
-        <div className="pt-4 border-t border-border-subtle">
+        <div className={cn('sidebar-rescue pt-4 border-t border-border-subtle', !expanded && 'sidebar-rescue-compact')}>
           <Link
             to={RESCUE_ROUTE.path}
             onNavigate={handleSelect}
             aria-current={isRouteActive(currentPath, RESCUE_ROUTE.path) ? 'page' : undefined}
+            aria-label="10-Min Rescue"
+            title="10-Min Rescue"
             className={cn(
-              'flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-colors duration-150',
+              'sidebar-nav-link flex items-center gap-3 rounded-xl px-3 py-2.5 text-sm font-medium transition-[color,background-color,border-radius] duration-150',
+              !expanded && 'sidebar-nav-link-compact',
               isRouteActive(currentPath, RESCUE_ROUTE.path)
                 ? 'bg-navy-900 text-white shadow-xs'
                 : 'bg-navy-50 text-navy-900 hover:bg-navy-100'
@@ -147,7 +167,9 @@ function SidebarContent({
               )}
               aria-hidden="true"
             />
-            <span className="truncate">10-Min Rescue</span>
+            <span className={cn('sidebar-label truncate', expanded && 'sidebar-label-expanded')}>
+              10-Min Rescue
+            </span>
           </Link>
         </div>
       </div>
@@ -159,17 +181,22 @@ function SidebarContent({
           aria-current={
             isRouteActive(currentPath, DESIGN_SYSTEM_ROUTE.path) ? 'page' : undefined
           }
+          aria-label="Design System"
+          title="Design System"
           className={cn(
-            'flex h-9 items-center gap-2.5 rounded-lg px-3 text-xs font-medium transition-colors',
+            'sidebar-nav-link flex h-9 items-center gap-2.5 rounded-lg px-3 text-xs font-medium transition-[color,background-color,border-radius] duration-150',
+            !expanded && 'sidebar-nav-link-compact',
             isRouteActive(currentPath, DESIGN_SYSTEM_ROUTE.path)
               ? 'bg-surface-subtle text-navy-900'
               : 'text-ink-muted hover:bg-surface-subtle hover:text-navy-900'
           )}
         >
           {renderRouteIcon(DESIGN_SYSTEM_ROUTE.iconName, 'h-3.5 w-3.5 shrink-0')}
-          <span>Design System</span>
+          <span className={cn('sidebar-label truncate', expanded && 'sidebar-label-expanded')}>
+            Design System
+          </span>
         </Link>
-        <p className="px-3 text-[11px] text-ink-muted">
+        <p className={cn('sidebar-tagline px-3 text-[11px] text-ink-muted', !expanded && 'sidebar-tagline-compact')}>
           From Overwhelmed to Done.
         </p>
       </div>
@@ -178,10 +205,48 @@ function SidebarContent({
 }
 
 export function AppSidebar(props: AppSidebarProps) {
+  const [desktopExpanded, setDesktopExpanded] = useState(false);
+  const pointerInsideRef = useRef(false);
+  const keyboardFocusRef = useRef(false);
+  const setDesktopState = (expanded: boolean) => {
+    setDesktopExpanded(expanded);
+    props.onDesktopExpandedChange?.(expanded);
+  };
+  const handleDesktopBlur = (event: FocusEvent<HTMLElement>) => {
+    const nextTarget = event.relatedTarget;
+    if (nextTarget instanceof Node && event.currentTarget.contains(nextTarget)) return;
+    keyboardFocusRef.current = false;
+    if (!pointerInsideRef.current) setDesktopState(false);
+  };
+
   return (
     <>
-      <aside className="hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:w-[248px] lg:flex-col lg:border-r lg:border-border-subtle">
-        <SidebarContent {...props} />
+      <aside
+        className={cn(
+          'desktop-sidebar sidebar-glass hidden lg:fixed lg:inset-y-0 lg:left-0 lg:z-30 lg:flex lg:flex-col lg:border-r lg:border-border-subtle',
+          desktopExpanded && 'desktop-sidebar-expanded'
+        )}
+        onMouseEnter={() => {
+          pointerInsideRef.current = true;
+          setDesktopState(true);
+        }}
+        onMouseLeave={(event) => {
+          pointerInsideRef.current = false;
+          if (
+            !keyboardFocusRef.current ||
+            !document.activeElement ||
+            !event.currentTarget.contains(document.activeElement)
+          ) {
+            setDesktopState(false);
+          }
+        }}
+        onFocusCapture={() => {
+          if (!pointerInsideRef.current) keyboardFocusRef.current = true;
+          setDesktopState(true);
+        }}
+        onBlurCapture={handleDesktopBlur}
+      >
+        <SidebarContent {...props} expanded={desktopExpanded} />
       </aside>
 
       {props.mobileOpen && (
@@ -193,9 +258,9 @@ export function AppSidebar(props: AppSidebarProps) {
           />
           <aside
             id="mobile-sidebar"
-            className="relative z-10 flex h-full w-[272px] max-w-[82vw] flex-col border-r border-border-subtle bg-surface shadow-elevated"
+            className="relative z-10 flex h-full w-[272px] max-w-[82vw] flex-col border-r border-border-subtle shadow-elevated"
           >
-            <SidebarContent {...props} showCloseButton />
+            <SidebarContent {...props} showCloseButton expanded />
           </aside>
         </div>
       )}

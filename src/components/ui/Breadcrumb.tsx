@@ -16,7 +16,7 @@ export interface BreadcrumbProps {
 export function Breadcrumb({items, onNavigate, className}: BreadcrumbProps) {
   return (
     <nav aria-label="Breadcrumb" className={cn('min-w-0', className)}>
-      <ol className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-ink-muted">
+      <ol className="flex flex-wrap items-center gap-1.5 text-xs font-medium text-page-muted">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;
           return (
@@ -31,14 +31,14 @@ export function Breadcrumb({items, onNavigate, className}: BreadcrumbProps) {
                 <Link
                   to={item.to}
                   onNavigate={onNavigate}
-                  className="truncate transition-colors hover:text-navy-900"
+                  className="truncate transition-colors hover:text-white"
                 >
                   {item.label}
                 </Link>
               ) : (
                 <span
                   aria-current={isLast ? 'page' : undefined}
-                  className={cn('truncate', isLast && 'text-ink')}
+                  className={cn('truncate', isLast && 'text-white')}
                 >
                   {item.label}
                 </span>
