@@ -17,7 +17,7 @@ export function RescueModeCard({
     <Card
       variant="navy"
       padding="lg"
-      className="flex h-full flex-col justify-between gap-6"
+      className="flex h-full min-w-0 flex-col justify-between gap-6 p-5 sm:p-8"
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
@@ -51,8 +51,8 @@ export function RescueModeCard({
         )}
       </div>
 
-      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-navy-800 pt-5">
-        <span className="text-xs text-ink-on-dark-muted tabular-nums">
+      <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 border-t border-navy-800 pt-5">
+        <span className="min-w-0 text-xs text-ink-on-dark-muted tabular-nums">
           {rescueCount === 0
             ? 'Ready when you feel stuck'
             : `${rescueCount} rescue sprint${rescueCount === 1 ? '' : 's'} completed`}

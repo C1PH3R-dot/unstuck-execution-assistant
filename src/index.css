@@ -66,6 +66,8 @@
   /* Motion */
   --ease-restrained: cubic-bezier(0.16, 1, 0.3, 1);
   --animate-unstuck-aurora: unstuck-aurora 54s ease-in-out infinite alternate;
+  --animate-dashboard-ambient: dashboard-ambient-drift 48s ease-in-out infinite alternate;
+  --animate-voice-particle: voice-particle-drift 2.8s ease-in-out infinite alternate;
 
   @keyframes unstuck-aurora {
     from {
@@ -75,13 +77,64 @@
       transform: translate3d(1.25%, 1%, 0) scale(1.035);
     }
   }
+
+  @keyframes dashboard-ambient-drift {
+    from {
+      transform: translate3d(-1%, -0.5%, 0) scale(1);
+    }
+    to {
+      transform: translate3d(1%, 0.5%, 0) scale(1.025);
+    }
+  }
+
+  @keyframes voice-particle-drift {
+    from {
+      translate: 0 2px;
+    }
+    to {
+      translate: 0 -2px;
+    }
+  }
 }
 
 .unstuck-aurora-glow {
   background-image:
-    radial-gradient(ellipse at 28% 46%, rgb(167 139 250 / 0.2), transparent 56%),
-    radial-gradient(ellipse at 72% 35%, rgb(196 181 253 / 0.18), transparent 54%),
-    radial-gradient(ellipse at 53% 76%, rgb(221 214 254 / 0.2), transparent 58%);
+    radial-gradient(ellipse at 20% 18%, rgb(167 139 250 / 0.34) 0%, transparent 49%),
+    radial-gradient(ellipse at 82% 24%, rgb(196 181 253 / 0.3) 0%, transparent 48%),
+    radial-gradient(ellipse at 55% 96%, rgb(221 214 254 / 0.34) 0%, transparent 53%),
+    linear-gradient(112deg, rgb(245 243 255 / 0.38), transparent 68%);
+}
+
+.dashboard-ambient-glow {
+  background-image:
+    radial-gradient(ellipse at 14% 26%, rgb(167 139 250 / 0.075), transparent 36%),
+    radial-gradient(ellipse at 86% 52%, rgb(196 181 253 / 0.065), transparent 39%),
+    radial-gradient(ellipse at 48% 92%, rgb(221 214 254 / 0.055), transparent 42%);
+  filter: blur(42px);
+}
+
+.voice-particle {
+  position: absolute;
+  display: block;
+  border-radius: 9999px;
+  pointer-events: none;
+  width: 5px;
+  height: 5px;
+  transition: opacity 160ms ease-out, transform 90ms linear;
+  animation: var(--animate-voice-particle);
+}
+
+.voice-core {
+  pointer-events: none;
+  transition: opacity 150ms ease-out, transform 90ms linear, box-shadow 100ms linear;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-particle,
+  .voice-core {
+    animation: none;
+    transition: opacity 120ms linear;
+  }
 }
 
 @layer base {

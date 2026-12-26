@@ -16,7 +16,7 @@ export function NextBestActionCard({
 }: NextBestActionCardProps) {
   if (!task) {
     return (
-      <Card padding="lg" className="flex flex-col justify-between gap-4">
+      <Card padding="lg" className="flex min-w-0 flex-col justify-between gap-4 p-5 sm:p-8">
         <div className="flex items-center gap-2 text-xs font-medium text-success-ink">
           <CheckCircle2 className="h-4 w-4" aria-hidden="true" />
           <span>Next Best Action</span>
@@ -35,7 +35,7 @@ export function NextBestActionCard({
   }
 
   return (
-    <Card padding="lg" className="flex h-full flex-col justify-between gap-5">
+    <Card padding="lg" className="flex h-full min-w-0 flex-col justify-between gap-5 p-5 sm:p-8">
       <div className="space-y-3">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <span className="inline-flex items-center gap-1.5 text-xs font-medium text-violet-700">
