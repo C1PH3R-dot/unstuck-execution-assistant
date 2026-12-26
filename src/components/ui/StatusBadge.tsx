@@ -30,7 +30,7 @@ export function StatusBadge({
     );
 
   return (
-    <Badge tone={STATUS_TONE[status]} size={size} icon={icon}>
+    <Badge tone={STATUS_TONE[status]} size={size} icon={icon} className="rounded-full px-2.5">
       {STATUS_LABELS[status]}
     </Badge>
   );
