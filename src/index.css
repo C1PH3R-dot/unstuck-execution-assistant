@@ -65,6 +65,23 @@
 
   /* Motion */
   --ease-restrained: cubic-bezier(0.16, 1, 0.3, 1);
+  --animate-unstuck-aurora: unstuck-aurora 54s ease-in-out infinite alternate;
+
+  @keyframes unstuck-aurora {
+    from {
+      transform: translate3d(-1.25%, -1%, 0) scale(1);
+    }
+    to {
+      transform: translate3d(1.25%, 1%, 0) scale(1.035);
+    }
+  }
+}
+
+.unstuck-aurora-glow {
+  background-image:
+    radial-gradient(ellipse at 28% 46%, rgb(167 139 250 / 0.2), transparent 56%),
+    radial-gradient(ellipse at 72% 35%, rgb(196 181 253 / 0.18), transparent 54%),
+    radial-gradient(ellipse at 53% 76%, rgb(221 214 254 / 0.2), transparent 58%);
 }
 
 @layer base {
