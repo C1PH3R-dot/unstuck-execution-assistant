@@ -172,15 +172,25 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   };
 
   return (
-    <Card padding="lg" className="space-y-5">
-      <form onSubmit={handleSubmit} className="space-y-5" noValidate>
-        <div className="space-y-2">
+    <Card padding="none" className="overflow-hidden">
+      <form onSubmit={handleSubmit} className="space-y-0" noValidate>
+        <section className="space-y-5 px-4 py-5 sm:px-6 sm:py-6 lg:px-8 lg:py-7">
+          <header className="space-y-1">
+            <h2 className="font-display text-base font-semibold tracking-tight text-navy-900 sm:text-lg">
+              What have you been putting off?
+            </h2>
+            <p className="text-xs leading-relaxed text-ink-secondary sm:text-sm">
+              A rough description is enough. We&apos;ll help you find a clear first step.
+            </p>
+          </header>
+
+          <div className="space-y-3">
           <label htmlFor="unstuck-task-input" className="sr-only">
             What have you been putting off?
           </label>
           <textarea
             id="unstuck-task-input"
-            rows={3}
+            rows={4}
             value={rawInput}
             disabled={isSubmitting}
             onChange={(event) => {
@@ -189,21 +199,23 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
             }}
             placeholder="What have you been putting off?"
             className={cn(
-              'w-full resize-none rounded-xl border bg-canvas px-4 py-3.5 text-[15px] leading-relaxed text-ink placeholder:text-ink-muted',
-              'transition-[border-color,box-shadow,background-color] duration-150 ease-[var(--ease-restrained)]',
-              'focus:bg-surface focus:outline-none focus:border-violet-600 focus:shadow-[var(--shadow-focus-violet)]',
+              'min-h-36 w-full resize-y rounded-2xl border bg-surface px-4 py-4 text-base leading-relaxed text-ink placeholder:text-ink-muted/80 shadow-xs sm:min-h-40 sm:px-5 sm:py-5 sm:text-[17px]',
+              'transition-[border-color,box-shadow,background-color] duration-200 ease-[var(--ease-restrained)]',
+              'focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)]',
               'disabled:opacity-60 disabled:cursor-not-allowed',
-              formError ? 'border-danger-ink' : 'border-border-subtle hover:border-border-strong'
+              formError ? 'border-danger-ink' : 'border-border-subtle hover:border-violet-200'
             )}
           />
 
-          <VoiceCaptureButton
-            disabled={isSubmitting}
-            onTranscript={(transcript) => {
-              setRawInput(transcript);
-              setFormError(null);
-            }}
-          />
+          <div className="rounded-2xl border border-border-subtle bg-canvas/55 p-3 sm:p-4">
+            <VoiceCaptureButton
+              disabled={isSubmitting}
+              onTranscript={(transcript) => {
+                setRawInput(transcript);
+                setFormError(null);
+              }}
+            />
+          </div>
 
           {formError && (
             <p
@@ -214,17 +226,18 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               <span>{formError}</span>
             </p>
           )}
-        </div>
+          </div>
+        </section>
 
-        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
+        <section className="grid gap-5 border-t border-border-subtle bg-surface-subtle/35 px-4 py-5 sm:grid-cols-[minmax(0,1fr)_14rem] sm:items-end sm:px-6 lg:px-8">
           <div className="space-y-1.5">
-            <span className="block text-xs font-medium text-ink-muted">
+            <span className="block text-xs font-semibold text-navy-900">
               Category
             </span>
             <div
               role="radiogroup"
               aria-label="Task category"
-              className="flex flex-wrap items-center gap-1.5"
+              className="flex flex-wrap items-center gap-2"
             >
               {TASK_CATEGORIES.map((option) => {
                 const selected = category === option;
@@ -237,10 +250,10 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                     disabled={isSubmitting}
                     onClick={() => setCategory(option)}
                     className={cn(
-                      'rounded-lg border px-3 py-1.5 text-xs font-medium whitespace-nowrap transition-colors duration-150 cursor-pointer disabled:opacity-50',
+                      'min-h-10 rounded-xl border px-3.5 py-2 text-xs font-semibold whitespace-nowrap transition-[background-color,border-color,color,box-shadow] duration-150 cursor-pointer focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-200 focus-visible:ring-offset-2 disabled:opacity-50',
                       selected
-                        ? 'border-violet-200 bg-violet-50 text-violet-700'
-                        : 'border-border-subtle bg-surface text-ink-secondary hover:bg-surface-subtle hover:text-navy-900'
+                        ? 'border-violet-200 bg-violet-50 text-violet-700 shadow-xs'
+                        : 'border-border-subtle bg-surface text-ink-secondary hover:border-violet-200 hover:bg-violet-50/60 hover:text-navy-900'
                     )}
                   >
                     {option}
@@ -250,10 +263,10 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
             </div>
           </div>
 
-          <div className="space-y-1.5 sm:w-48">
+          <div className="space-y-1.5">
             <label
               htmlFor="unstuck-deadline-input"
-              className="flex items-center gap-1.5 text-xs font-medium text-ink-muted"
+              className="flex items-center gap-1.5 text-xs font-semibold text-navy-900"
             >
               <Calendar className="h-3.5 w-3.5" aria-hidden="true" />
               <span>Deadline (optional)</span>
@@ -264,13 +277,13 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               value={deadline}
               disabled={isSubmitting}
               onChange={(event) => setDeadline(event.target.value)}
-              className="h-9 w-full rounded-lg border border-border-subtle bg-surface px-3 text-xs text-ink tabular-nums transition-colors hover:border-border-strong focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)] disabled:opacity-50"
+              className="h-11 w-full rounded-xl border border-border-subtle bg-surface px-3.5 text-sm text-ink tabular-nums shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-violet-200 focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)] disabled:opacity-50"
             />
           </div>
-        </div>
+        </section>
 
         {(pendingUploads.length > 0 || attachments.length > 0 || uploadError) && (
-          <div className="space-y-2.5 border-t border-border-subtle pt-4">
+          <section className="space-y-3 border-t border-border-subtle px-4 py-4 sm:px-6 lg:px-8">
             {uploadError && (
               <div
                 role="alert"
@@ -321,7 +334,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                     return (
                       <li
                         key={file.id}
-                        className="flex items-center justify-between gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-2 text-xs"
+                        className="flex flex-col gap-3 rounded-xl border border-border-subtle bg-canvas px-3.5 py-3 text-xs transition-colors duration-150 hover:border-violet-200 sm:flex-row sm:items-center sm:justify-between sm:gap-4"
                       >
                         <div className="flex min-w-0 items-center gap-2.5">
                           {isPdf ? (
@@ -345,7 +358,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                           </div>
                         </div>
 
-                        <div className="flex items-center gap-2 shrink-0">
+                        <div className="grid w-full grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-2 sm:flex sm:w-auto sm:shrink-0">
                           <select
                             aria-label={`Document role for ${file.name}`}
                             value={file.documentRole ?? 'general'}
@@ -361,7 +374,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                                 )
                               );
                             }}
-                            className="h-7 rounded-lg border border-border-subtle bg-surface px-2 text-[11px] font-medium text-ink-secondary focus:border-violet-600 focus:outline-none cursor-pointer"
+                            className="h-10 w-full min-w-0 rounded-xl border border-border-subtle bg-surface px-3 text-xs font-medium text-ink-secondary transition-[border-color,box-shadow] duration-150 hover:border-violet-200 focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)] cursor-pointer sm:h-9 sm:w-auto sm:px-2.5"
                           >
                             <option value="general">General</option>
                             <option value="cv">CV / Resume</option>
@@ -372,7 +385,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                             type="button"
                             onClick={() => removeAttachment(file.id)}
                             aria-label={`Remove ${file.name}`}
-                            className="inline-flex h-7 w-7 shrink-0 items-center justify-center rounded-lg text-ink-muted transition-colors hover:bg-surface-subtle hover:text-navy-900 cursor-pointer"
+                            className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface text-ink-muted transition-[background-color,border-color,color] duration-150 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-200 cursor-pointer sm:h-9"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
@@ -387,7 +400,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                 </p>
               </div>
             )}
-          </div>
+          </section>
         )}
 
         {(cvAnalysis || cvAnalysisError) && (
@@ -491,7 +504,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
           </div>
         )}
 
-        <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border-subtle pt-4">
+        <section className="flex flex-col gap-4 border-t border-border-subtle px-4 py-4 sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:py-5 lg:px-8">
           <div className="flex flex-wrap items-center gap-2">
             <input
               ref={fileInputRef}
@@ -507,13 +520,14 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               disabled={isSubmitting}
               onClick={() => fileInputRef.current?.click()}
               leftIcon={<Paperclip className="h-3.5 w-3.5" aria-hidden="true" />}
+              className="min-h-10 rounded-xl px-4"
             >
               Attach file
             </Button>
 
           </div>
 
-          <div className="flex items-center gap-2">
+          <div className="grid w-full gap-2 sm:flex sm:w-auto sm:flex-wrap sm:justify-end">
             {hasCvAndJobDescription && (
               <Button
                 type="button"
@@ -522,22 +536,24 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                 loading={isAnalyzingCv}
                 disabled={isSubmitting || isUploading || isAnalyzingCv}
                 onClick={handleInternshipCvAnalysis}
+                className="w-full sm:w-auto"
               >
                 Compare CV to role
               </Button>
             )}
             {hasDraft && !isSubmitting && (
-              <Button variant="ghost" size="sm" onClick={handleReset}>
+              <Button variant="ghost" size="sm" onClick={handleReset} className="w-full sm:w-auto">
                 Cancel
               </Button>
             )}
             <Button
               type="submit"
               variant="accent"
-              size="md"
+              size="lg"
               loading={isSubmitting}
               disabled={isUploading}
               rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
+              className="w-full shadow-elevated transition-shadow hover:shadow-[0_8px_24px_-10px_rgb(91_79_233_/_0.55)] sm:w-auto"
             >
               {isSubmitting
                 ? 'Analyzing…'
@@ -546,9 +562,9 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                   : 'Analyze task'}
             </Button>
           </div>
-        </div>
+        </section>
 
-        <p className="text-[11px] text-ink-muted">
+        <p className="px-4 pb-4 text-[11px] leading-relaxed text-ink-muted sm:px-6 lg:px-8">
           Accepts PDF, PNG, or JPG up to 10 MB · Voice notes are limited to 30 seconds and can be edited before task analysis.
         </p>
       </form>

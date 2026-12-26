@@ -3,6 +3,7 @@ import {Mic, RotateCw, Square} from 'lucide-react';
 import {dictateAudio, getSpeechTranscriptionProvider, type DictationResult} from '../../services';
 import {WORKFLOW_LANGUAGES, type WorkflowLanguageCode} from '../../services/workflowLanguage';
 import {useWorkflowLanguage} from '../../hooks/useWorkflowLanguage';
+import {cn} from '../../utils';
 import {Button} from './Button';
 
 const MAX_RECORDING_MS = 30_000;
@@ -170,36 +171,46 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
   };
 
   return (
-    <div className="space-y-2">
-      <fieldset disabled={isRecording || isTranscribing} className="min-w-0">
-        <legend className="mb-1 text-xs font-medium text-ink-secondary">Voice input style</legend>
-        <div className="grid grid-cols-1 gap-1.5 sm:grid-cols-2">
-          <label className={`flex cursor-pointer gap-2 rounded-lg border px-2.5 py-2 text-xs ${mode === 'saaras' ? 'border-brand-500 bg-brand-50' : 'border-border-subtle bg-surface'}`}>
-            <input type="radio" name="voice-mode" value="saaras" checked={mode === 'saaras'} onChange={() => setMode('saaras')} className="mt-0.5 accent-brand-600" />
-            <span><strong className="block text-ink-primary">Standard transcription (Saaras)</strong><span className="text-ink-secondary">Preserves what was spoken.</span></span>
+    <div className="space-y-3.5">
+      <fieldset disabled={isRecording || isTranscribing} className="min-w-0 space-y-2">
+        <legend className="text-xs font-semibold text-navy-900">Voice input style</legend>
+        <div className="grid grid-cols-1 gap-2 sm:grid-cols-2">
+          <label className={cn(
+            'flex min-h-[4.5rem] cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition-[background-color,border-color,box-shadow] duration-150 focus-within:ring-2 focus-within:ring-violet-200 focus-within:ring-offset-1',
+            mode === 'saaras'
+              ? 'border-violet-200 bg-violet-50 shadow-xs'
+              : 'border-border-subtle bg-surface hover:border-violet-200 hover:bg-violet-50/40'
+          )}>
+            <input type="radio" name="voice-mode" value="saaras" checked={mode === 'saaras'} onChange={() => setMode('saaras')} className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600" />
+            <span className="min-w-0 leading-relaxed"><strong className="block font-semibold text-navy-900">Standard transcription (Saaras)</strong><span className="text-ink-secondary">Preserves what was spoken.</span></span>
           </label>
-          <label className={`flex cursor-pointer gap-2 rounded-lg border px-2.5 py-2 text-xs ${mode === 'dictate' ? 'border-brand-500 bg-brand-50' : 'border-border-subtle bg-surface'}`}>
-            <input type="radio" name="voice-mode" value="dictate" checked={mode === 'dictate'} onChange={() => setMode('dictate')} className="mt-0.5 accent-brand-600" />
-            <span><strong className="block text-ink-primary">Smart dictation (Dictate)</strong><span className="text-ink-secondary">Cleans speech into ready-to-use text.</span></span>
+          <label className={cn(
+            'flex min-h-[4.5rem] cursor-pointer items-start gap-2.5 rounded-xl border p-3 text-xs transition-[background-color,border-color,box-shadow] duration-150 focus-within:ring-2 focus-within:ring-violet-200 focus-within:ring-offset-1',
+            mode === 'dictate'
+              ? 'border-violet-200 bg-violet-50 shadow-xs'
+              : 'border-border-subtle bg-surface hover:border-violet-200 hover:bg-violet-50/40'
+          )}>
+            <input type="radio" name="voice-mode" value="dictate" checked={mode === 'dictate'} onChange={() => setMode('dictate')} className="mt-0.5 h-4 w-4 shrink-0 accent-violet-600" />
+            <span className="min-w-0 leading-relaxed"><strong className="block font-semibold text-navy-900">Smart dictation (Dictate)</strong><span className="text-ink-secondary">Cleans speech into ready-to-use text.</span></span>
           </label>
         </div>
       </fieldset>
-      <div className="flex flex-wrap items-end gap-2">
-        <label className="min-w-36 text-xs font-medium text-ink-secondary">Speech language
-          <select disabled={isRecording || isTranscribing} value={language} onChange={(event) => setLanguage(event.target.value as WorkflowLanguageCode)} className="mt-1 block w-full rounded-lg border border-border-subtle bg-surface px-2.5 py-2 text-sm text-navy-900">
+      <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
+        <label className="min-w-0 text-xs font-semibold text-navy-900">Speech language
+          <select disabled={isRecording || isTranscribing} value={language} onChange={(event) => setLanguage(event.target.value as WorkflowLanguageCode)} className="mt-1.5 block h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-sm font-normal text-navy-900 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-violet-200 focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)] disabled:opacity-50">
             {WORKFLOW_LANGUAGES.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
           </select>
         </label>
         {isRecording ? (
-          <Button type="button" variant="secondary" size="sm" onClick={stopRecording}>
+          <Button type="button" variant="secondary" size="md" onClick={stopRecording} className="w-full sm:w-auto">
             <Square className="mr-1.5 h-3.5 w-3.5 fill-current" aria-hidden="true" />Stop recording
           </Button>
         ) : (
-          <Button type="button" variant="secondary" size="sm" disabled={disabled || isTranscribing} loading={isTranscribing} onClick={startRecording}>
+          <Button type="button" variant="secondary" size="md" disabled={disabled || isTranscribing} loading={isTranscribing} onClick={startRecording} className="w-full sm:w-auto">
             <Mic className="mr-1.5 h-3.5 w-3.5" aria-hidden="true" />{isTranscribing ? (mode === 'dictate' ? 'Polishing text…' : 'Transcribing…') : label}
           </Button>
         )}
-        {isRecording && <span role="timer" className="font-mono text-xs tabular-nums text-danger-ink">{formatSeconds(elapsedMs)}</span>}
+        {isRecording && <span role="timer" className="justify-self-start rounded-lg bg-danger-bg px-2.5 py-2 font-mono text-xs font-medium tabular-nums text-danger-ink sm:justify-self-auto">{formatSeconds(elapsedMs)}</span>}
       </div>
       {limitReached && <p role="status" className="text-xs text-ink-secondary">The 30-second recording limit was reached; recording stopped.</p>}
       {error && <div role="alert" className="flex flex-wrap items-center gap-2 text-xs text-danger-ink"><span>{error}</span>{lastAudioRef.current && <Button type="button" variant="secondary" size="sm" disabled={isTranscribing} onClick={retry}><RotateCw className="mr-1 h-3 w-3" aria-hidden="true" />Retry</Button>}</div>}
