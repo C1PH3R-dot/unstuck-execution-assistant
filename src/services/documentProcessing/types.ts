@@ -13,10 +13,9 @@ export interface DocumentExtractionResult {
 }
 
 /**
- * Contract for document validation and future content extraction.
+ * Contract for document validation and text extraction.
  *
- * Replace `mockDocumentProcessingProvider` with a Sarvam Vision / Document AI
- * adapter backed by a server-side proxy route when ready.
+ * Providers include the local mock and the Sarvam Document AI server proxy.
  */
 export interface DocumentProcessingProvider {
   readonly id: string;

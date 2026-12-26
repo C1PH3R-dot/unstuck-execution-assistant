@@ -158,6 +158,36 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
             category: input.task.category,
             progress: input.task.progress,
             deadline: input.task.deadline,
+            ...(input.task.internshipCvAnalysis
+              ? {
+                  steps: [
+                    ...input.task.steps.filter((step) => step.id === input.recommendedActionStepId),
+                    ...input.task.steps.filter(
+                      (step) => !step.completed && step.id !== input.recommendedActionStepId
+                    ),
+                  ].slice(0, 6).map((step) => ({
+                    id: step.id.slice(0, 64),
+                    title: step.title.slice(0, 200),
+                    completed: step.completed,
+                    priority: step.priority,
+                    estimatedMinutes: step.estimatedMinutes,
+                    notes: step.notes?.slice(0, 400),
+                  })),
+                  internshipCvAnalysis: {
+                    requiredQualifications: input.task.internshipCvAnalysis.requiredQualifications
+                      .slice(0, 6).map((item) => ({qualification: item.qualification.slice(0, 200), jobDescriptionEvidence: item.jobDescriptionEvidence.slice(0, 200)})),
+                    matchedQualifications: input.task.internshipCvAnalysis.matchedQualifications
+                      .slice(0, 6).map((item) => ({qualification: item.qualification.slice(0, 200), cvEvidence: item.cvEvidence.slice(0, 200)})),
+                    missingQualifications: input.task.internshipCvAnalysis.missingQualifications
+                      .slice(0, 6).map((item) => item.slice(0, 200)),
+                    unclearQualifications: input.task.internshipCvAnalysis.unclearQualifications
+                      .slice(0, 6).map((item) => ({qualification: item.qualification.slice(0, 200), reason: item.reason.slice(0, 200)})),
+                    cvImprovementSuggestions: input.task.internshipCvAnalysis.cvImprovementSuggestions
+                      .slice(0, 6).map((item) => ({qualification: item.qualification.slice(0, 200), suggestion: item.suggestion.slice(0, 200)})),
+                  },
+                  recommendedActionStepId: input.recommendedActionStepId,
+                }
+              : {}),
           }
         : undefined,
     });
@@ -167,6 +197,22 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
     task: Responsibility,
     type: DeliverableType
   ): Promise<GeneratedDeliverableDraft> {
+    const MAX_ATTACHMENTS = 4;
+    const MAX_COMBINED_CHARS = 12_000;
+    const attachments = [];
+    let remainingChars = MAX_COMBINED_CHARS;
+    for (const attachment of task.attachments) {
+      if (attachments.length >= MAX_ATTACHMENTS || remainingChars <= 0) break;
+      const text = attachment.extractedText?.trim();
+      if (!text) continue;
+      const extractedText = text.slice(0, remainingChars);
+      attachments.push({
+        name: attachment.name,
+        documentRole: attachment.documentRole ?? 'general',
+        extractedText,
+      });
+      remainingChars -= extractedText.length;
+    }
     return postTaskIntelligence<GeneratedDeliverableDraft>(
       '/api/task-intelligence/deliverable',
       {
@@ -176,6 +222,12 @@ export const sarvamTaskIntelligenceProvider: TaskIntelligenceProvider = {
           description: task.description,
           category: task.category,
           deadline: task.deadline,
+          ...(type === 'internship-email'
+            ? {
+                attachments,
+                internshipCvAnalysis: task.internshipCvAnalysis,
+              }
+            : {}),
         },
       }
     );

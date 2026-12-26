@@ -178,12 +178,14 @@ export interface CreateTaskInput {
   category: TaskCategory;
   deadline?: string;
   attachments?: TaskAttachment[];
+  internshipCvAnalysis?: InternshipCvAnalysis;
 }
 
 export interface RescueRequestInput {
   struggle: string;
   frictionHint?: string;
   task?: Responsibility;
+  recommendedActionStepId?: string;
 }
 
 export interface Responsibility {
@@ -199,6 +201,11 @@ export interface Responsibility {
   deadline?: string;
   completedAt?: string;
   attachments: TaskAttachment[];
+  internshipCvAnalysis?: InternshipCvAnalysis;
+  prismAssessment?: {
+    urgency: {level: TaskPriority; source: 'prism' | 'deterministic'; confidence: number | null};
+    blocker: {category: string; source: 'prism' | 'deterministic'; confidence: number | null};
+  };
   status: ExecutionStatus;
   steps: ExecutionStep[];
   analysis?: TaskAnalysis;

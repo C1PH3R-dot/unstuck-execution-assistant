@@ -1,9 +1,8 @@
 import {mockSpeechTranscriptionProvider} from './mockProvider';
+import {sarvamSpeechTranscriptionProvider} from './sarvamProvider';
 import type {SpeechTranscriptionProvider} from './types';
 
-// Active provider. Swap with a Saaras v4 adapter later.
-let activeSpeechProvider: SpeechTranscriptionProvider =
-  mockSpeechTranscriptionProvider;
+let activeSpeechProvider: SpeechTranscriptionProvider = sarvamSpeechTranscriptionProvider;
 
 export function setSpeechTranscriptionProvider(
   provider: SpeechTranscriptionProvider
@@ -17,3 +16,6 @@ export function getSpeechTranscriptionProvider(): SpeechTranscriptionProvider {
 
 export * from './types';
 export {mockSpeechTranscriptionProvider} from './mockProvider';
+export {sarvamSpeechTranscriptionProvider} from './sarvamProvider';
+export {dictateAudio} from './dictation';
+export type {DictationResult} from './dictation';

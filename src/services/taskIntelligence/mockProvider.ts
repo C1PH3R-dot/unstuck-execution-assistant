@@ -826,7 +826,7 @@ export function buildDeliverableContent(
 
 export const mockTaskIntelligenceProvider: TaskIntelligenceProvider = {
   id: 'mock-sarvam-105b-pending',
-  displayName: 'Local mock analysis (Sarvam 105B planned)',
+  displayName: 'Local mock analysis (not a Sarvam response)',
 
   async analyzeTask(input: CreateTaskInput): Promise<TaskAnalysis> {
     await new Promise<void>((resolve) => {

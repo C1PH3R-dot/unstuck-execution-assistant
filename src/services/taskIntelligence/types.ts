@@ -19,8 +19,8 @@ export interface GeneratedDeliverableDraft {
 /**
  * Provider contract for UNSTUCK task intelligence, Rescue Mode, and deliverables.
  *
- * Swap `mockTaskIntelligenceProvider` with a Sarvam 105B implementation
- * (via a server-side proxy route) without changing UI or hook consumers.
+ * Providers include the local mock and the Sarvam 105B server proxy without
+ * changing UI or hook consumers.
  */
 export interface TaskIntelligenceProvider {
   readonly id: string;

@@ -18,8 +18,11 @@ import {
   PageHeader,
   Select,
   Textarea,
+  VoiceCaptureButton,
+  ListenButton,
+  TranslatePanel,
 } from '../components';
-import {generateRescuePlan} from '../services';
+import {generateRescuePlan, getRecommendedInternshipAction, prioritizeInternshipAction} from '../services';
 import {ExecutionStatus} from '../types';
 import type {RescuePlan, Responsibility} from '../types';
 import {cn} from '../utils';
@@ -69,7 +72,10 @@ export function RescueModePage({
       : activeTasks[0]?.id ?? ''
   );
   const [selectedActionStepId, setSelectedActionStepId] = useState<string>('');
+  const [stepManuallySelected, setStepManuallySelected] = useState(false);
+  const [internshipDecisionStatus, setInternshipDecisionStatus] = useState('');
   const [struggle, setStruggle] = useState('');
+  const [autoSuggestedStruggle, setAutoSuggestedStruggle] = useState('');
   const [frictionHint, setFrictionHint] = useState<string>('');
   const [error, setError] = useState<string | null>(null);
 
@@ -88,6 +94,32 @@ export function RescueModePage({
       setSelectedActionStepId('');
     }
   }, [initialTaskId]);
+
+  useEffect(() => {
+    const task = activeTasks.find((item) => item.id === selectedTaskId);
+    if (!task?.internshipCvAnalysis) {
+      setSelectedActionStepId('');
+      setStepManuallySelected(false);
+      setInternshipDecisionStatus('');
+      setStruggle((current) => current === autoSuggestedStruggle ? '' : current);
+      setAutoSuggestedStruggle('');
+      return;
+    }
+    const recommendedStep = getRecommendedInternshipAction(task);
+    setSelectedActionStepId(recommendedStep?.id ?? '');
+    setStepManuallySelected(false);
+    setInternshipDecisionStatus('');
+    if (recommendedStep) {
+      const nextSuggestion = `Help me make a 10-minute start on this application action: ${recommendedStep.title}`;
+      setStruggle((current) =>
+        !current.trim() || current === autoSuggestedStruggle ? nextSuggestion : current
+      );
+      setAutoSuggestedStruggle(nextSuggestion);
+    } else {
+      setStruggle((current) => current === autoSuggestedStruggle ? '' : current);
+      setAutoSuggestedStruggle('');
+    }
+  }, [selectedTaskId]);
 
   useEffect(() => {
     if (!timerRunning || stage !== 'timer') return;
@@ -122,10 +154,20 @@ export function RescueModePage({
     setStage('analyzing');
 
     try {
+      let actionStepId = selectedActionStepId;
+      if (selectedTask?.internshipCvAnalysis && !stepManuallySelected) {
+        const decision = await prioritizeInternshipAction(selectedTask);
+        actionStepId = decision.actionStepId ?? getRecommendedInternshipAction(selectedTask)?.id ?? '';
+        setSelectedActionStepId(actionStepId);
+        setInternshipDecisionStatus(decision.source === 'prism'
+          ? `Prism selected an unfinished checklist action (${Math.round((decision.confidence ?? 0) * 100)}% confidence).`
+          : 'Using the existing deterministic checklist priority.');
+      }
       const result = await generateRescuePlan({
         struggle: trimmed,
         frictionHint: frictionHint || undefined,
         task: selectedTask,
+        recommendedActionStepId: actionStepId || undefined,
       });
       setPlan(result);
       setDeliverableDraft(result.deliverable.content);
@@ -248,7 +290,6 @@ export function RescueModePage({
             value={selectedTaskId}
             onChange={(event) => {
               setSelectedTaskId(event.target.value);
-              setSelectedActionStepId('');
             }}
           />
 
@@ -264,6 +305,7 @@ export function RescueModePage({
                 </p>
               </div>
 
+              {internshipDecisionStatus && <p className="text-xs text-ink-muted" role="status">{internshipDecisionStatus}</p>}
               {incompleteSteps.length === 0 ? (
                 <p className="rounded-lg border border-border-subtle bg-surface-subtle px-3.5 py-2.5 text-xs text-ink-secondary">
                   This task has no incomplete action steps left. Completing this
@@ -276,6 +318,8 @@ export function RescueModePage({
                   </legend>
                   {incompleteSteps.map((step) => {
                     const checked = selectedActionStepId === step.id;
+                const recommended = selectedTask.internshipCvAnalysis &&
+                  getRecommendedInternshipAction(selectedTask)?.id === step.id;
                     return (
                       <label
                         key={step.id}
@@ -291,11 +335,21 @@ export function RescueModePage({
                           name="rescue-action-step"
                           value={step.id}
                           checked={checked}
-                          onChange={() => setSelectedActionStepId(step.id)}
+                          onChange={() => { setStepManuallySelected(true); setSelectedActionStepId(step.id); setInternshipDecisionStatus('Using the checklist action you selected.'); }}
                           className="mt-0.5 h-4 w-4 accent-violet-600 cursor-pointer"
                         />
                         <span className="min-w-0 flex-1 leading-snug">
                           {step.title}
+                          {recommended && (
+                            <span className="ml-2 inline-block rounded-md bg-violet-100 px-1.5 py-0.5 text-[10px] font-semibold text-violet-700">
+                              Suggested next action
+                            </span>
+                          )}
+                          {step.notes && (
+                            <span className="mt-1 block text-xs leading-relaxed text-ink-muted">
+                              {step.notes}
+                            </span>
+                          )}
                         </span>
                         <span className="shrink-0 font-mono text-xs text-ink-muted tabular-nums">
                           {step.estimatedMinutes} min
@@ -316,7 +370,7 @@ export function RescueModePage({
                       name="rescue-action-step"
                       value=""
                       checked={selectedActionStepId === ''}
-                      onChange={() => setSelectedActionStepId('')}
+                      onChange={() => { setStepManuallySelected(true); setSelectedActionStepId(''); setInternshipDecisionStatus('No task action will be marked complete.'); }}
                       className="h-3.5 w-3.5 accent-violet-600 cursor-pointer"
                     />
                     <span>Do not mark any task action step complete</span>
@@ -336,6 +390,14 @@ export function RescueModePage({
               if (error) setError(null);
             }}
             error={error ?? undefined}
+          />
+
+          <VoiceCaptureButton
+            label="Describe by voice"
+            onTranscript={(transcript) => {
+              setStruggle(transcript);
+              setError(null);
+            }}
           />
 
           <div className="space-y-2">
@@ -424,6 +486,11 @@ export function RescueModePage({
             <p className="font-display text-xl font-semibold text-navy-900 leading-snug">
               {plan.tenMinuteAction}
             </p>
+            <ListenButton
+              label="Listen to action and steps"
+              text={[plan.tenMinuteAction, ...plan.actionSteps].join('. ')}
+            />
+            <TranslatePanel text={[plan.tenMinuteAction, ...plan.actionSteps].join('\n')} label="Translate Rescue Mode instructions" />
             <ol className="space-y-2 text-sm text-ink-secondary list-decimal pl-5">
               {plan.actionSteps.map((step) => (
                 <li key={step} className="leading-relaxed">
@@ -487,6 +554,11 @@ export function RescueModePage({
                 <p className="font-display text-lg font-semibold text-ink-on-dark">
                   {plan.tenMinuteAction}
                 </p>
+                <ListenButton
+                  label="Listen to this sprint action"
+                  text={[plan.tenMinuteAction, ...plan.actionSteps].join('. ')}
+                />
+                <TranslatePanel text={[plan.tenMinuteAction, ...plan.actionSteps].join('\n')} label="Translate sprint instructions" />
               </div>
 
               <div className="font-mono text-4xl font-medium tracking-tight text-white tabular-nums shrink-0">
@@ -576,8 +648,8 @@ export function RescueModePage({
               <p className="text-sm leading-relaxed text-ink-secondary">
                 {selectedTask
                   ? completedStepTitle
-                    ? `Completed "${completedStepTitle}" on "${selectedTask.title}" and saved your starter deliverable as a draft.`
-                    : `Your starter deliverable for "${selectedTask.title}" is saved as a draft. No task action steps were changed.`
+                    ? `Completed "${completedStepTitle}" on "${selectedTask.title}" and saved your starter deliverable as a draft.${selectedTask.internshipCvAnalysis ? ' The application still needs to be reviewed and submitted manually.' : ''}`
+                    : `Your starter deliverable for "${selectedTask.title}" is saved as a draft. No task action steps were changed.${selectedTask.internshipCvAnalysis ? ' The application still needs to be reviewed and submitted manually.' : ''}`
                   : 'Your standalone draft is saved in Deliverables and your rescue sprint is logged in Progress.'}
               </p>
             </div>

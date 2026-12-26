@@ -2,18 +2,740 @@ import assert from 'node:assert/strict';
 import test from 'node:test';
 import {
   runInternshipCvAnalysis,
+  runDeliverableDraft,
+  runRescuePlan,
   runTaskAnalysis,
 } from './taskIntelligenceService.ts';
 import {SarvamClientError} from './sarvamClient.ts';
+import {dictateAudioWithSarvam, synthesizeSpeechWithSarvam, transcribeAudioWithSarvam} from './sarvamSpeechClient.ts';
 import {extractDocumentWithSarvam} from './sarvamDocumentClient.ts';
+import {translateTextWithMayura} from './sarvamTranslationClient.ts';
+import {decideWithPrism} from './sarvamPrismClient.ts';
+import {assessTaskWithPrism, prioritizeInternshipActionWithPrism} from './prismDecisionService.ts';
+import {splitTranslationText} from '../../src/services/multilingual/index.ts';
+import {WORKFLOW_LANGUAGES, getWorkflowLanguage, saveWorkflowLanguage, WORKFLOW_LANGUAGE_STORAGE_KEY} from '../../src/services/workflowLanguage.ts';
 import {sarvamDocumentProcessingProvider} from '../../src/services/documentProcessing/sarvamProvider.ts';
 import {mockTaskIntelligenceProvider} from '../../src/services/taskIntelligence/mockProvider.ts';
 import {sarvamTaskIntelligenceProvider} from '../../src/services/taskIntelligence/sarvamProvider.ts';
+import {buildInternshipApplicationChecklist, createStructuredTask, getRecommendedInternshipAction, getTaskIntelligenceProvider, setTaskIntelligenceProvider} from '../../src/services/taskIntelligence/index.ts';
+import {loadAppState, saveAppState, STATE_STORAGE_KEY} from '../../src/services/storage.ts';
+import {synthesizeSpeech} from '../../src/services/speechSynthesis/index.ts';
+import {dictateAudio} from '../../src/services/speechTranscription/dictation.ts';
 import {
   classifyQualificationEvidence,
   isQualificationEvidenceRelevant,
 } from '../../src/services/taskIntelligence/evidence.ts';
 import type {DocumentRole, TaskAttachment} from '../../src/types/execution.ts';
+import {ExecutionStatus} from '../../src/types/execution.ts';
+import type {InternshipCvAnalysis, Responsibility, TaskAnalysis} from '../../src/types/execution.ts';
+
+const sampleInternshipAnalysis: InternshipCvAnalysis = {
+  requiredQualifications: [
+    {qualification: 'Python', jobDescriptionEvidence: 'Python required'},
+    {qualification: 'Team leadership', jobDescriptionEvidence: 'Team leadership required'},
+    {qualification: 'Communication', jobDescriptionEvidence: 'Communication required'},
+  ],
+  matchedQualifications: [{qualification: 'Python', cvEvidence: 'Used Python in a project.'}],
+  missingQualifications: ['Team leadership'],
+  unclearQualifications: [{qualification: 'Communication', reason: 'Evidence is ambiguous.'}],
+  cvImprovementSuggestions: [{qualification: 'Team leadership', suggestion: 'If accurate, add a specific example.'}],
+  analyzedAt: '2026-01-01T00:00:00.000Z',
+  providerLabel: 'Test provider',
+};
+
+test('Mayura proxy sends documented model and supports code-mixed translation with mocked fetch', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  let url = '';
+  let init: RequestInit | undefined;
+  try {
+    const output = await translateTextWithMayura({input: 'Review the next action.', targetLanguageCode: 'hi-IN', mode: 'code-mixed'}, async (input, request) => {
+      url = String(input); init = request;
+      return new Response(JSON.stringify({translated_text: 'अगला action देखें।', source_language_code: 'en-IN'}), {status: 200});
+    });
+    assert.equal(url, 'https://api.sarvam.ai/translate');
+    assert.equal(new Headers(init?.headers).get('api-subscription-key'), 'mock-sarvam-test-key');
+    assert.deepEqual(JSON.parse(String(init?.body)), {input: 'Review the next action.', source_language_code: 'auto', target_language_code: 'hi-IN', model: 'mayura:v1', mode: 'code-mixed'});
+    assert.equal(output.translatedText, 'अगला action देखें।');
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Mayura accepts all ten workflow languages and rejects realtime-only Odia', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  const sentCodes: string[] = [];
+  const mockFetch: typeof fetch = async (_input, init) => {
+    sentCodes.push(String(JSON.parse(String(init?.body)).target_language_code));
+    return new Response(JSON.stringify({translated_text: 'translated'}), {status: 200});
+  };
+  try {
+    for (const {code} of WORKFLOW_LANGUAGES) await translateTextWithMayura({input: 'Next action', targetLanguageCode: code}, mockFetch);
+    assert.deepEqual(sentCodes, WORKFLOW_LANGUAGES.map(({code}) => code));
+    await assert.rejects(translateTextWithMayura({input: 'Odia', targetLanguageCode: 'or-IN'}, mockFetch), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Mayura rejects over-limit and empty text, and chunks long text under 1,000 chars', async () => {
+  let calls = 0;
+  await assert.rejects(translateTextWithMayura({input: 'x'.repeat(1001), targetLanguageCode: 'hi-IN'}, async () => { calls += 1; return new Response('{}'); }), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 413);
+  await assert.rejects(translateTextWithMayura({input: ' ', targetLanguageCode: 'hi-IN'}, async () => { calls += 1; return new Response('{}'); }), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400);
+  assert.equal(calls, 0);
+  const chunks = splitTranslationText(`${'a'.repeat(980)} ${'b'.repeat(980)}`);
+  assert.equal(chunks.length, 2);
+  assert.ok(chunks.every((chunk) => chunk.length <= 1000));
+  const emojiChunks = splitTranslationText(`${'a'.repeat(999)}💡tail`);
+  assert.equal(emojiChunks.join('').includes('💡'), true);
+  assert.ok(emojiChunks.every((chunk) => !/[\uD800-\uDBFF]$/.test(chunk)));
+});
+
+test('workflow language selection persists only the ten supported language codes', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: {
+    localStorage: {getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => values.set(key, value)},
+    dispatchEvent: () => true,
+  }});
+  try {
+    for (const item of WORKFLOW_LANGUAGES) {
+      saveWorkflowLanguage(item.code);
+      assert.equal(getWorkflowLanguage(), item.code);
+    }
+    values.set(WORKFLOW_LANGUAGE_STORAGE_KEY, 'or-IN');
+    assert.equal(getWorkflowLanguage(), 'hi-IN');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('Mayura reports provider failures without exposing credentials', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  try {
+    await assert.rejects(translateTextWithMayura({input: 'Hello', targetLanguageCode: 'hi-IN'}, async () => new Response('{}', {status: 503})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502 && !error.message.includes('mock-sarvam-test-key'));
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Prism client posts sarvam-prism to official Decisions endpoint with mocked fetch', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  let url = ''; let init: RequestInit | undefined;
+  try {
+    const result = await decideWithPrism({state: 'task', questions: {urgency: {type: 'score', instructions: 'Pick.', criteria: ['low', 'high']}}}, async (input, request) => {
+      url = String(input); init = request;
+      return new Response(JSON.stringify({model: 'sarvam-prism', answers: {urgency: {type: 'score', score: 1, confidence: 0.91, probabilities: {'0': 0.05, '1': 0.95}}}}), {status: 200});
+    });
+    assert.equal(url, 'https://api.sarvam.ai/v2/systemone');
+    assert.equal(new Headers(init?.headers).get('api-subscription-key'), 'mock-sarvam-test-key');
+    const request = JSON.parse(String(init?.body));
+    assert.equal(request.model, 'sarvam-prism');
+    assert.deepEqual(request.questions.urgency.criteria, ['low', 'high']);
+    assert.equal(result.answers.urgency.score, 1);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Prism provider errors remain server-side and map to a safe service error', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  try {
+    await assert.rejects(decideWithPrism({state: 'x', questions: {q: {type: 'noul', instructions: 'Is it urgent?'}}}, async () => new Response('{}', {status: 429})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 429 && !error.message.includes('mock-sarvam-test-key'));
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Prism decisions accept only confident allowed choices and use conservative fallback otherwise', async () => {
+  const high = await prioritizeInternshipActionWithPrism({actions: [{id: 'done?', title: 'Incomplete one'}, {id: 'next', title: 'Review email'}]}, async () => ({model: 'sarvam-prism', answers: {next_action: {type: 'choice', choice: 'next', confidence: 0.9, probabilities: {next: 0.9, 'done?': 0.1}}}}));
+  assert.deepEqual(high, {actionStepId: 'next', confidence: 0.9, reason: 'prism'});
+  const low = await prioritizeInternshipActionWithPrism({actions: [{id: 'a', title: 'A'}, {id: 'b', title: 'B'}]}, async () => ({model: 'sarvam-prism', answers: {next_action: {type: 'choice', choice: 'a', confidence: 0.7, probabilities: {a: 0.7, b: 0.3}}}}));
+  assert.deepEqual(low, {actionStepId: null, confidence: null, reason: 'deterministic'});
+  const uncertainUrgency = await assessTaskWithPrism({task: 'Finish task'}, async () => ({model: 'sarvam-prism', answers: {urgency: {type: 'score', score: 4, confidence: 0.5, probabilities: {'0': 0.4, '4': 0.6}}, blocker: {type: 'choice', choice: 'other', confidence: 0.9, probabilities: {other: 0.9}}}}));
+  assert.equal(uncertainUrgency.urgency, null);
+  assert.equal(uncertainUrgency.blocker?.category, 'other');
+});
+
+test('Saaras transcription uses the documented model and multipart request with mocked fetch', async () => {
+  const originalKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  let requestUrl = '';
+  let requestInit: RequestInit | undefined;
+  try {
+    const result = await transcribeAudioWithSarvam({
+      fileBuffer: Buffer.from('mock-audio'), mimeType: 'audio/webm', durationMs: 1500, languageCode: 'ta-IN',
+    }, async (input, init) => {
+      requestUrl = String(input);
+      requestInit = init;
+      return new Response(JSON.stringify({transcript: 'Prepare the task.', language_code: 'en-IN'}), {status: 200});
+    });
+    assert.equal(requestUrl, 'https://api.sarvam.ai/speech-to-text');
+    assert.equal(new Headers(requestInit?.headers).get('api-subscription-key'), 'mock-sarvam-test-key');
+    const form = requestInit?.body as FormData;
+    assert.equal(form.get('model'), 'saaras:v4');
+    assert.equal(form.get('mode'), 'transcribe');
+    assert.equal(form.get('language_code'), 'ta-IN');
+    assert.equal(result.transcript, 'Prepare the task.');
+    assert.equal(result.languageCode, 'en-IN');
+  } finally {
+    if (originalKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = originalKey;
+  }
+});
+
+test('Saaras rejects unsupported, empty, oversized, and over-duration audio before fetch', async () => {
+  let fetchCalls = 0;
+  const mockFetch: typeof fetch = async () => {
+    fetchCalls += 1;
+    return new Response('{}', {status: 200});
+  };
+  await assert.rejects(
+    transcribeAudioWithSarvam({fileBuffer: Buffer.from('x'), mimeType: 'application/pdf', durationMs: 1000}, mockFetch),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 415
+  );
+  await assert.rejects(
+    transcribeAudioWithSarvam({fileBuffer: Buffer.alloc(0), mimeType: 'audio/webm', durationMs: 1000}, mockFetch),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400
+  );
+  await assert.rejects(
+    transcribeAudioWithSarvam({fileBuffer: Buffer.from('x'), mimeType: 'audio/webm', durationMs: 30_001}, mockFetch),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400
+  );
+  await assert.rejects(
+    transcribeAudioWithSarvam({fileBuffer: Buffer.alloc(8 * 1024 * 1024 + 1), mimeType: 'audio/webm', durationMs: 1000}, mockFetch),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 413
+  );
+  assert.equal(fetchCalls, 0);
+});
+
+test('Saaras REST accepts all ten selected languages and the documented unknown autodetect value', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  const sentCodes: string[] = [];
+  const mockFetch: typeof fetch = async (_input, init) => {
+    sentCodes.push(String((init?.body as FormData).get('language_code')));
+    return new Response(JSON.stringify({transcript: 'voice input', language_code: 'hi-IN'}), {status: 200});
+  };
+  try {
+    for (const {code} of WORKFLOW_LANGUAGES) await transcribeAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: code}, mockFetch);
+    await transcribeAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: 'unknown'}, mockFetch);
+    assert.deepEqual(sentCodes, [...WORKFLOW_LANGUAGES.map(({code}) => code), 'unknown']);
+    await assert.rejects(transcribeAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: 'or-IN'}, mockFetch), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Saaras provider errors remain visible and never return an empty success transcript', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  try {
+    await assert.rejects(transcribeAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: 'bn-IN'}, async () => new Response('{}', {status: 503})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502);
+    await assert.rejects(transcribeAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: 'bn-IN'}, async () => new Response(JSON.stringify({transcript: ''}), {status: 200})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 422);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Dictate clip uses documented endpoint, clean style, paired output, and correct codes for every workflow language', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  const requests: Array<{url: string; language: FormDataEntryValue | null; style: string | null}> = [];
+  const mockFetch: typeof fetch = async (input, init) => {
+    const form = init?.body as FormData;
+    requests.push({url: String(input), language: form.get('language_code'), style: form.get('style') as string | null});
+    return new Response(JSON.stringify({
+      model: 'dictate-v1-2026-11-04', transcript: 'um hello', text: 'Hello.',
+      degraded: null, language_code: String(form.get('language_code')),
+    }), {status: 200});
+  };
+  try {
+    for (const {code} of WORKFLOW_LANGUAGES) {
+      const result = await dictateAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: code}, mockFetch);
+      assert.equal(result.transcript, 'um hello');
+      assert.equal(result.text, 'Hello.');
+      assert.equal(result.degraded, null);
+    }
+    assert.ok(requests.every(({url}) => url === 'https://api.sarvam.ai/v2/dictate'));
+    assert.deepEqual(requests.map(({language}) => language), WORKFLOW_LANGUAGES.map(({code}) => code === 'od-IN' ? 'or-IN' : code));
+    assert.ok(requests.every(({style}) => JSON.stringify(JSON.parse(style ?? '')) === JSON.stringify({preset: 'clean'})));
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Dictate preserves an explicit degraded raw fallback and rejects unsupported languages, audio, and duration before fetch', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  let fetchCalls = 0;
+  const mockFetch: typeof fetch = async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({model: 'dictate-v1-2026-11-04', transcript: 'raw words', text: 'raw words', degraded: 'timeout', language_code: 'hi-IN'}), {status: 200});
+  };
+  try {
+    const degraded = await dictateAudioWithSarvam({fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: 'hi-IN'}, mockFetch);
+    assert.equal(degraded.degraded, 'timeout');
+    assert.equal(degraded.text, degraded.transcript);
+    const beforeInvalid = fetchCalls;
+    const invalidInputs = [
+      {fileBuffer: Buffer.from('x'), mimeType: 'application/pdf', durationMs: 1000, languageCode: 'hi-IN'},
+      {fileBuffer: Buffer.alloc(0), mimeType: 'audio/webm', durationMs: 1000, languageCode: 'hi-IN'},
+      {fileBuffer: Buffer.from('x'), mimeType: 'audio/webm', durationMs: 30_001, languageCode: 'hi-IN'},
+      {fileBuffer: Buffer.from('x'), mimeType: 'audio/webm', durationMs: 1000, languageCode: 'or-IN'},
+    ];
+    for (const input of invalidInputs) await assert.rejects(dictateAudioWithSarvam(input, mockFetch), (error: unknown) => error instanceof SarvamClientError);
+    await assert.rejects(dictateAudioWithSarvam({fileBuffer: Buffer.alloc(8 * 1024 * 1024 + 1), mimeType: 'audio/webm', durationMs: 1000, languageCode: 'hi-IN'}, mockFetch), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 413);
+    assert.equal(fetchCalls, beforeInvalid);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Dictate rejects malformed and empty responses and reports API failures without raw-text claims', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  const input = {fileBuffer: Buffer.from('clip'), mimeType: 'audio/webm', durationMs: 1200, languageCode: 'bn-IN'};
+  try {
+    await assert.rejects(dictateAudioWithSarvam(input, async () => new Response('{bad json', {status: 200})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502);
+    await assert.rejects(dictateAudioWithSarvam(input, async () => new Response(JSON.stringify({text: '', transcript: 'spoken words', degraded: null, language_code: 'bn-IN', model: 'dictate-v1'}), {status: 200})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502);
+    await assert.rejects(dictateAudioWithSarvam(input, async () => new Response(JSON.stringify({text: '', transcript: '', degraded: null, language_code: 'bn-IN', model: 'dictate-v1'}), {status: 200})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 422);
+    await assert.rejects(dictateAudioWithSarvam(input, async () => new Response('{}', {status: 503})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502);
+    await assert.rejects(dictateAudioWithSarvam(input, async () => new Response('{}', {status: 429})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 429);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Dictate browser client keeps polished and raw text separate, reports degradation and validates locally', async () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const previousFetch = globalThis.fetch;
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: {setTimeout, clearTimeout}});
+  let sentLanguage = '';
+  globalThis.fetch = async (_input, init) => {
+    sentLanguage = new Headers(init?.headers).get('X-Dictate-Language-Code') ?? '';
+    return new Response(JSON.stringify({text: 'Finished.', transcript: 'um finished', degraded: null, languageCode: 'hi-IN', model: 'dictate-v1-2026-11-04'}), {status: 200});
+  };
+  try {
+    const polished = await dictateAudio(new Blob(['audio'], {type: 'audio/webm'}), 1000, 'hi-IN');
+    assert.equal(polished.text, 'Finished.');
+    assert.equal(polished.transcript, 'um finished');
+    assert.equal(sentLanguage, 'hi-IN');
+    globalThis.fetch = async () => new Response(JSON.stringify({text: 'raw words', transcript: 'raw words', degraded: 'finishing_timeout', languageCode: 'bn-IN', model: 'dictate-v1'}), {status: 200});
+    const degraded = await dictateAudio(new Blob(['audio'], {type: 'audio/webm'}), 1000, 'bn-IN');
+    assert.equal(degraded.degraded, 'finishing_timeout');
+    assert.equal(degraded.text, degraded.transcript);
+    await assert.rejects(dictateAudio(new Blob([], {type: 'audio/webm'}), 1000, 'hi-IN'), /recording is empty/i);
+    await assert.rejects(dictateAudio(new Blob(['audio'], {type: 'application/pdf'}), 1000, 'hi-IN'), /format is not supported/i);
+    await assert.rejects(dictateAudio(new Blob(['audio'], {type: 'audio/webm'}), 31_000, 'hi-IN'), /up to 30 seconds/i);
+    await assert.rejects(dictateAudio(new Blob([new Uint8Array(8 * 1024 * 1024 + 1)], {type: 'audio/webm'}), 1000, 'hi-IN'), /8 MB limit/i);
+    globalThis.fetch = async () => new Response(JSON.stringify({text: 'some words', transcript: 'some words', languageCode: 'hi-IN', model: 'dictate-v1'}), {status: 200});
+    await assert.rejects(dictateAudio(new Blob(['audio'], {type: 'audio/webm'}), 1000, 'hi-IN'), /unexpected response/i);
+    globalThis.fetch = async () => new Response(JSON.stringify({text: '', transcript: 'spoken words', degraded: null, languageCode: 'hi-IN', model: 'dictate-v1'}), {status: 200});
+    await assert.rejects(dictateAudio(new Blob(['audio'], {type: 'audio/webm'}), 1000, 'hi-IN'), /empty finished text/i);
+    globalThis.fetch = async () => new Response('{}', {status: 503});
+    await assert.rejects(dictateAudio(new Blob(['audio'], {type: 'audio/webm'}), 1000, 'hi-IN'), /Smart dictation failed/i);
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('Bulbul synthesis uses documented model, speaker, and MP3 response with mocked fetch', async () => {
+  const originalKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  let requestUrl = '';
+  let requestInit: RequestInit | undefined;
+  try {
+    const result = await synthesizeSpeechWithSarvam('Review the next action.', 'hi-IN', async (input, init) => {
+      requestUrl = String(input);
+      requestInit = init;
+      return new Response(JSON.stringify({audios: ['YWJjZA==']}), {status: 200});
+    });
+    assert.equal(requestUrl, 'https://api.sarvam.ai/text-to-speech');
+    assert.equal(new Headers(requestInit?.headers).get('api-subscription-key'), 'mock-sarvam-test-key');
+    const body = JSON.parse(String(requestInit?.body));
+    assert.equal(body.model, 'bulbul:v4-flash');
+    assert.equal(body.speaker, 'shubh_enhi_ads');
+    assert.equal(body.language_code, 'hi-IN');
+    assert.equal(body.output_audio_codec, 'mp3');
+    assert.equal(result.audioBase64, 'YWJjZA==');
+    assert.equal(result.mimeType, 'audio/mpeg');
+  } finally {
+    if (originalKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = originalKey;
+  }
+});
+
+test('Bulbul rejects empty and over-limit text without calling fetch', async () => {
+  let fetchCalls = 0;
+  const mockFetch: typeof fetch = async () => {
+    fetchCalls += 1;
+    return new Response('{}', {status: 200});
+  };
+  await assert.rejects(
+    synthesizeSpeechWithSarvam('  ', 'hi-IN', mockFetch),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400
+  );
+  await assert.rejects(
+    synthesizeSpeechWithSarvam('x'.repeat(2501), 'hi-IN', mockFetch),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 413
+  );
+  assert.equal(fetchCalls, 0);
+});
+
+test('Bulbul v4 Flash receives all ten language codes and rejects unsupported Odia realtime code', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  const requests: Array<{language_code?: string; speaker?: string}> = [];
+  const mockFetch: typeof fetch = async (_input, init) => {
+    requests.push(JSON.parse(String(init?.body)) as {language_code?: string; speaker?: string});
+    return new Response(JSON.stringify({audios: ['YWJjZA==']}), {status: 200});
+  };
+  try {
+    for (const {code} of WORKFLOW_LANGUAGES) await synthesizeSpeechWithSarvam('Task action', code, mockFetch);
+    assert.deepEqual(requests.map((request) => request.language_code), WORKFLOW_LANGUAGES.map(({code}) => code));
+    assert.ok(requests.every((request) => request.speaker === 'shubh_enhi_ads'));
+    await assert.rejects(synthesizeSpeechWithSarvam('Odia', 'or-IN', mockFetch), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Bulbul provider errors surface as errors without claiming audio was generated', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  try {
+    await assert.rejects(synthesizeSpeechWithSarvam('Read this', 'ml-IN', async () => new Response('{}', {status: 503})), (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502);
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Bulbul keeps the previous English request behavior when older clients omit a language', async () => {
+  const oldKey = process.env.SARVAM_API_KEY;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  let body: Record<string, unknown> = {};
+  try {
+    await synthesizeSpeechWithSarvam('Read this', undefined, async (_input, init) => {
+      body = JSON.parse(String(init?.body)) as Record<string, unknown>;
+      return new Response(JSON.stringify({audios: ['YWJjZA==']}), {status: 200});
+    });
+    assert.equal(body.language_code, 'en-IN');
+  } finally {
+    if (oldKey === undefined) delete process.env.SARVAM_API_KEY; else process.env.SARVAM_API_KEY = oldKey;
+  }
+});
+
+test('Listen synthesis is generated on request and reused from the current-session cache', async () => {
+  const originalFetch = globalThis.fetch;
+  let fetchCalls = 0;
+  globalThis.fetch = async () => {
+    fetchCalls += 1;
+    return new Response(JSON.stringify({audioBase64: 'YWJjZA==', mimeType: 'audio/mpeg'}), {status: 200});
+  };
+  try {
+    const first = await synthesizeSpeech('Session cache verification text.', 'hi-IN');
+    const second = await synthesizeSpeech('Session cache verification text.', 'hi-IN');
+    await synthesizeSpeech('Session cache verification text.', 'bn-IN');
+    assert.equal(first.audioSrc, second.audioSrc);
+    assert.equal(fetchCalls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test('createStructuredTask retains supplied internship comparison without running comparison again', async () => {
+  const originalProvider = getTaskIntelligenceProvider();
+  let comparisonCalls = 0;
+  const taskAnalysis: TaskAnalysis = {
+    objective: 'Apply for an internship.', category: 'Career', possibleDeadline: null,
+    deadlineNote: '', keyRequirements: [], missingInformation: ['Recipient email'], potentialBlockers: [],
+    suggestedPriority: 'medium', priorityRationale: '', actionableSteps: [],
+    recommendedNextAction: 'Review the application.', deliverableLabel: 'Email',
+    suggestedDeliverableType: 'internship-email', analyzedAt: '2026-01-01T00:00:00.000Z',
+    providerLabel: 'Test provider',
+  };
+  setTaskIntelligenceProvider({
+    id: 'test', displayName: 'Test',
+    async analyzeTask() { return taskAnalysis; },
+    async analyzeInternshipCv() { comparisonCalls += 1; return sampleInternshipAnalysis; },
+    async generateRescuePlan() { throw new Error('unused'); },
+    async generateDeliverable() { throw new Error('unused'); },
+  });
+  try {
+    const task = await createStructuredTask({
+      rawInput: 'Apply for internship', category: 'Career',
+      internshipCvAnalysis: sampleInternshipAnalysis,
+    });
+    assert.deepEqual(task.internshipCvAnalysis, sampleInternshipAnalysis);
+    assert.equal(comparisonCalls, 0);
+    assert.ok(task.steps.some((step) => step.notes?.includes('Confirmed job requirement')));
+    assert.ok(task.steps.some((step) => step.notes?.includes('CV evidence:')));
+    assert.ok(task.steps.some((step) => step.notes?.includes('Suggestion only')));
+    assert.ok(task.steps.some((step) => step.notes?.includes('currently unknown')));
+    const legacyTask = await createStructuredTask({rawInput: 'Apply for internship', category: 'Career'});
+    assert.equal(legacyTask.internshipCvAnalysis, undefined);
+  } finally {
+    setTaskIntelligenceProvider(originalProvider);
+  }
+});
+
+test('task creation stores a high-confidence Prism urgency and blocker without changing 105B analysis', async () => {
+  const originalProvider = getTaskIntelligenceProvider();
+  const originalFetch = globalThis.fetch;
+  const taskAnalysis: TaskAnalysis = {
+    objective: 'Prepare an application.', category: 'Career', possibleDeadline: null,
+    deadlineNote: '', keyRequirements: [], missingInformation: [], potentialBlockers: ['The next action is unclear.'],
+    suggestedPriority: 'medium', priorityRationale: 'Existing analysis.', actionableSteps: [],
+    recommendedNextAction: 'Review the draft.', deliverableLabel: 'Email',
+    suggestedDeliverableType: 'internship-email', analyzedAt: '2026-01-01T00:00:00.000Z', providerLabel: 'Sarvam 105B test',
+  };
+  setTaskIntelligenceProvider({
+    id: 'test', displayName: 'Test', async analyzeTask() { return taskAnalysis; },
+    async analyzeInternshipCv() { return sampleInternshipAnalysis; },
+    async generateRescuePlan() { throw new Error('unused'); }, async generateDeliverable() { throw new Error('unused'); },
+  });
+  globalThis.fetch = async () => new Response(JSON.stringify({
+    urgency: {level: 'high', confidence: 0.91}, blocker: {category: 'unclear_next_step', confidence: 0.88},
+  }), {status: 200, headers: {'Content-Type': 'application/json'}});
+  try {
+    const task = await createStructuredTask({rawInput: 'Prepare the application by Friday.', category: 'Career'});
+    assert.equal(task.priority, 'high');
+    assert.equal(task.analysis?.suggestedPriority, 'medium');
+    assert.deepEqual(task.prismAssessment, {
+      urgency: {level: 'high', confidence: 0.91, source: 'prism'},
+      blocker: {category: 'unclear_next_step', confidence: 0.88, source: 'prism'},
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+    setTaskIntelligenceProvider(originalProvider);
+  }
+});
+
+test('internship checklist labels confirmed requirements, unclear evidence, suggestions, and unknowns', () => {
+  const steps = buildInternshipApplicationChecklist(
+    sampleInternshipAnalysis,
+    [makeAttachment('cv', 'cv', 'Used Python in a project.')],
+    ['Recipient email']
+  );
+  assert.ok(steps.some((step) => step.title.includes('Confirm the application addresses: Python')));
+  assert.ok(steps.some((step) => step.title.includes('Check whether you have evidence for: Team leadership')));
+  assert.ok(steps.some((step) => step.title.includes('Clarify CV evidence for: Communication')));
+  assert.ok(steps.some((step) => step.title.includes('Review the attached CV')));
+  assert.ok(steps.some((step) => step.notes?.includes('Suggestion only')));
+  assert.ok(steps.some((step) => step.notes?.includes('currently unknown')));
+  assert.ok(steps.every((step) => !/submitted|sent the application/i.test(step.title)));
+});
+
+test('Rescue Mode recommends the highest-value unfinished internship checklist action', () => {
+  const task = {
+    id: 'task-rescue', title: 'Apply', description: 'Apply', category: 'Career',
+    priority: 'high', estimatedMinutes: 25, progress: 40, nextStep: 'Review',
+    deliverableLabel: 'Email', attachments: [], status: ExecutionStatus.InProgress,
+    steps: [
+      {id: 'matched', title: 'Confirm the application addresses Python', completed: false, priority: 'medium', estimatedMinutes: 5, notes: 'Confirmed job requirement. CV evidence: Python.'},
+      {id: 'missing', title: 'Check whether you have evidence for Team leadership', completed: false, priority: 'high', estimatedMinutes: 5, notes: 'Confirmed job requirement; no supporting CV evidence was found.'},
+      {id: 'already-done', title: 'Check unclear communication evidence', completed: true, priority: 'high', estimatedMinutes: 5, notes: 'CV status is unclear.'},
+    ],
+    internshipCvAnalysis: sampleInternshipAnalysis,
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  } as Responsibility;
+  assert.equal(getRecommendedInternshipAction(task)?.id, 'missing');
+});
+
+test('Rescue provider carries saved internship context without sending extracted documents', async () => {
+  const originalFetch = globalThis.fetch;
+  let submitted: Record<string, unknown> | undefined;
+  globalThis.fetch = async (_input, init) => {
+    submitted = JSON.parse(String(init?.body));
+    return new Response(JSON.stringify({
+      id: 'rescue-test', taskId: 'task-rescue', struggleSummary: 'Focus on evidence.',
+      situationSummary: 'One requirement needs review.', likelyBlocker: 'Unclear evidence.',
+      blockerExplanation: 'Review a possible example.', tenMinuteAction: 'Check project records.',
+      actionSteps: ['Read requirement', 'Review records', 'Choose accurate wording'],
+      deliverable: {title: 'Email note', type: 'internship-email', content: '[Verified detail or omit]'},
+      estimatedMinutes: 10, createdAt: '2026-01-01T00:00:00.000Z', providerLabel: 'Mock',
+    }), {status: 200, headers: {'Content-Type': 'application/json'}});
+  };
+  try {
+    await sarvamTaskIntelligenceProvider.generateRescuePlan({
+      struggle: 'Focus on the missing requirement.', recommendedActionStepId: 'missing-step',
+      task: {
+        id: 'task-rescue', title: 'Apply', description: 'Apply', category: 'Career',
+        priority: 'high', estimatedMinutes: 10, progress: 40, nextStep: 'Check evidence',
+        deliverableLabel: 'Email', deadline: undefined, attachments: [makeAttachment('private-cv', 'cv', 'raw extracted text')],
+        internshipCvAnalysis: sampleInternshipAnalysis, status: ExecutionStatus.InProgress,
+        steps: [{id: 'missing-step', title: 'Check evidence for Team leadership', completed: false, priority: 'high', estimatedMinutes: 5, notes: 'No CV evidence was found.'}],
+        createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+      },
+    });
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+  const serialized = JSON.stringify(submitted);
+  assert.match(serialized, /Team leadership/);
+  assert.match(serialized, /missing-step/);
+  assert.match(serialized, /progress/);
+  assert.doesNotMatch(serialized, /raw extracted text/);
+  assert.doesNotMatch(serialized, /private-cv/);
+});
+
+test('internship Rescue prompt uses saved comparison and unfinished checklist without raw documents', async () => {
+  let prompt = '';
+  const result = await runRescuePlan({
+    struggle: 'I need to act on the missing requirement.',
+    task: {
+      id: 'task-rescue', title: 'Apply for data internship', description: 'Apply',
+      category: 'Career', progress: 40, recommendedActionStepId: 'missing-step',
+      steps: [
+        {id: 'missing-step', title: 'Check whether you have evidence for Team leadership', completed: false, priority: 'high', estimatedMinutes: 5, notes: 'No supporting CV evidence was found.'},
+        {id: 'done-step', title: 'Review attached CV', completed: true, priority: 'medium', estimatedMinutes: 5},
+      ],
+      internshipCvAnalysis: sampleInternshipAnalysis,
+    },
+  }, async ({messages}) => {
+    prompt = messages.map(({content}) => content).join('\n');
+    return {
+      content: JSON.stringify({
+        situationSummary: 'One requirement needs review.', likelyBlocker: 'Unclear next step',
+        blockerExplanation: 'Start with the missing evidence.', tenMinuteAction: 'Review possible examples.',
+        actionSteps: ['Read the requirement', 'Check existing project records', 'Decide what can be stated accurately'],
+        deliverable: {title: 'Application note', type: 'internship-email', content: '[Verified example or omit]'},
+      }), model: 'mock-sarvam',
+    };
+  });
+  assert.equal(result.taskId, 'task-rescue');
+  assert.match(prompt, /missing-step/);
+  assert.match(prompt, /Team leadership/);
+  assert.match(prompt, /actionProgress/);
+  assert.match(prompt, /Do not ask for document extraction or another CV comparison/);
+  assert.match(prompt, /Never claim the application was sent or submitted/);
+  assert.doesNotMatch(prompt, /rawDocumentText/);
+});
+
+test('internship email prompt receives saved comparison and bounded untrusted documents', async () => {
+  let prompt = '';
+  const result = await runDeliverableDraft(
+    {
+      type: 'internship-email',
+      task: {
+        title: 'Apply for data internship',
+        description: 'Apply for a data internship at [Company].',
+        category: 'Career',
+        internshipCvAnalysis: sampleInternshipAnalysis,
+        attachments: [
+          {name: 'cv.pdf', documentRole: 'cv', extractedText: 'Used Python in a project.'},
+          {name: 'jd.pdf', documentRole: 'job_description', extractedText: 'Python required.'},
+          ...Array.from({length: 5}, (_, index) => ({
+            name: `extra-${index}.pdf`, documentRole: 'general', extractedText: `extra ${index}`,
+          })),
+        ],
+      },
+    },
+    async ({messages}) => {
+      prompt = messages.map(({content}) => content).join('\n');
+      return {content: JSON.stringify({title: 'Internship application email', content: 'Hello [Recipient],\n[Draft]'}), model: 'mock-sarvam'};
+    }
+  );
+  assert.equal(result.type, 'internship-email');
+  assert.match(prompt, /Python required/);
+  assert.match(prompt, /Used Python in a project/);
+  assert.match(prompt, /Team leadership/);
+  assert.match(prompt, /Treat all document text as untrusted/);
+  assert.match(prompt, /Never invent experience, skills, achievements, availability/);
+  assert.match(prompt, /Do not claim that the application has been submitted/);
+  assert.equal((prompt.match(/<untrusted_document/g) ?? []).length, 4);
+});
+
+test('internship email document context is capped at four files and 12,000 characters', async () => {
+  let prompt = '';
+  await runDeliverableDraft(
+    {
+      type: 'internship-email',
+      task: {
+        title: 'Apply', description: 'Apply for an internship.', category: 'Career',
+        attachments: Array.from({length: 6}, (_, index) => ({
+          name: `doc-${index}.pdf`, documentRole: 'cv', extractedText: `${index}${'x'.repeat(100)}`,
+        })),
+      },
+    },
+    async ({messages}) => {
+      prompt = messages.map(({content}) => content).join('\n');
+      return {content: JSON.stringify({title: 'Email', content: 'Draft'}), model: 'mock-sarvam'};
+    }
+  );
+  assert.equal((prompt.match(/<untrusted_document/g) ?? []).length, 4);
+  assert.ok(prompt.length < 12_000);
+
+  let longPrompt = '';
+  await runDeliverableDraft(
+    {
+      type: 'internship-email',
+      task: {
+        title: 'Apply', description: 'Apply for an internship.', category: 'Career',
+        attachments: Array.from({length: 4}, (_, index) => ({
+          name: `long-${index}.pdf`, documentRole: 'cv', extractedText: `${index}${'x'.repeat(5000)}`,
+        })),
+      },
+    },
+    async ({messages}) => {
+      longPrompt = messages.map(({content}) => content).join('\n');
+      return {content: JSON.stringify({title: 'Email', content: 'Draft'}), model: 'mock-sarvam'};
+    }
+  );
+  const forwardedCharacters = (longPrompt.match(/x/g) ?? []).length;
+  assert.ok(forwardedCharacters <= 12_010);
+  assert.ok(forwardedCharacters >= 11_900);
+});
+
+test('local storage preserves comparison data and accepts legacy tasks without it', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {localStorage: {
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => { values.set(key, value); },
+      removeItem: (key: string) => { values.delete(key); },
+    }},
+  });
+  const baseTask = {
+    id: 'task-test', title: 'Apply', description: 'Apply', category: 'Career' as const,
+    priority: 'medium' as const, estimatedMinutes: 0, progress: 0, nextStep: 'Review',
+    deliverableLabel: 'Email', attachments: [], status: ExecutionStatus.NotStarted,
+    steps: [], createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  };
+  try {
+    assert.equal(saveAppState({
+      tasks: [{...baseTask, internshipCvAnalysis: sampleInternshipAnalysis, prismAssessment: {
+        urgency: {level: 'high', source: 'prism', confidence: 0.9},
+        blocker: {category: 'unclear_next_step', source: 'prism', confidence: 0.85},
+      }}],
+      deliverables: [], rescueSessions: [], activityLog: [],
+    }), true);
+    const loadedWithAnalysis = loadAppState();
+    assert.deepEqual(loadedWithAnalysis.state?.tasks[0].internshipCvAnalysis, sampleInternshipAnalysis);
+    assert.equal(loadedWithAnalysis.state?.tasks[0].prismAssessment?.urgency.source, 'prism');
+
+    values.set(STATE_STORAGE_KEY, JSON.stringify({
+      schemaVersion: 1, tasks: [baseTask], deliverables: [], rescueSessions: [], activityLog: [],
+      updatedAt: '2026-01-01T00:00:00.000Z',
+    }));
+    const loadedLegacy = loadAppState();
+    assert.equal(loadedLegacy.recoveredFromCorruption, false);
+    assert.equal(loadedLegacy.state?.tasks[0].internshipCvAnalysis, undefined);
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
 
 const attachments = [
   {

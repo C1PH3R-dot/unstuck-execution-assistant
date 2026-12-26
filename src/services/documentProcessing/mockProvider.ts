@@ -104,7 +104,7 @@ export const mockDocumentProcessingProvider: DocumentProcessingProvider = {
       sizeLabel: formatFileSize(file.size),
       uploadedAt: new Date().toISOString(),
       extractionStatus: 'pending_integration',
-      note: 'Attached as metadata only. Automatic text extraction will connect via Sarvam Vision / Document AI later.',
+      note: 'Mock provider: attached as metadata only. Enable the Sarvam Document AI provider for text extraction.',
     };
   },
 };

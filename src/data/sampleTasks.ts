@@ -34,7 +34,7 @@ export const SAMPLE_TASKS: readonly Responsibility[] = [
         sizeLabel: '420 KB',
         uploadedAt: '2026-12-22T09:05:00.000Z',
         extractionStatus: 'pending_integration',
-        note: 'Attached as metadata only. Automatic text extraction will connect via Sarvam Vision / Document AI later.',
+        note: 'Sample attachment record only. Upload the file again to run Document AI extraction.',
       },
     ],
     status: ExecutionStatus.InProgress,

@@ -9,6 +9,9 @@ import {
   SarvamClientError,
 } from './server/services/sarvamClient.ts';
 import {extractDocumentWithSarvam} from './server/services/sarvamDocumentClient.ts';
+import {DICTATE_LANGUAGE_CODES, SARVAM_REST_LANGUAGE_CODES, dictateAudioWithSarvam, synthesizeSpeechWithSarvam, transcribeAudioWithSarvam} from './server/services/sarvamSpeechClient.ts';
+import {translateTextWithMayura} from './server/services/sarvamTranslationClient.ts';
+import {assessTaskWithPrism, prioritizeInternshipActionWithPrism} from './server/services/prismDecisionService.ts';
 import {
   runDeliverableDraft,
   runInternshipCvAnalysis,
@@ -174,6 +177,108 @@ async function startServer(): Promise<void> {
   app.post(
     '/api/task-intelligence/deliverable',
     handleTaskIntelRoute(runDeliverableDraft)
+  );
+  app.post('/api/translation/translate', handleTaskIntelRoute(async (body) => {
+    if (typeof body !== 'object' || body === null || Array.isArray(body)) throw new SarvamClientError('Request body must be an object.', 400);
+    const request = body as Record<string, unknown>;
+    if (typeof request.input !== 'string' || typeof request.targetLanguageCode !== 'string') throw new SarvamClientError('input and targetLanguageCode are required.', 400);
+    if (request.sourceLanguageCode !== undefined && typeof request.sourceLanguageCode !== 'string') throw new SarvamClientError('sourceLanguageCode must be a string.', 400);
+    if (request.mode !== undefined && typeof request.mode !== 'string') throw new SarvamClientError('mode must be a string.', 400);
+    return translateTextWithMayura({input: request.input, targetLanguageCode: request.targetLanguageCode, sourceLanguageCode: request.sourceLanguageCode as string | undefined, mode: request.mode as string | undefined});
+  }));
+  app.post('/api/decisions/task-assessment', handleTaskIntelRoute(assessTaskWithPrism));
+  app.post('/api/decisions/internship-action', handleTaskIntelRoute(prioritizeInternshipActionWithPrism));
+
+  app.post(
+    '/api/speech/transcribe',
+    express.raw({type: ['audio/*'], limit: '8mb'}),
+    async (req, res) => {
+      if (isTaskIntelRateLimited(req.ip || 'unknown')) {
+        res.status(429).json({error: 'Rate limit exceeded. Please wait a minute before trying again.'});
+        return;
+      }
+      const mimeType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() ?? '';
+      const durationHeader = req.headers['x-audio-duration-ms'];
+      const durationMs = typeof durationHeader === 'string' ? Number(durationHeader) : NaN;
+      const languageHeader = req.headers['x-speech-language-code'];
+      const languageCode = typeof languageHeader === 'string' ? languageHeader : 'unknown';
+      if (languageCode !== 'unknown' && !SARVAM_REST_LANGUAGE_CODES.includes(languageCode as (typeof SARVAM_REST_LANGUAGE_CODES)[number])) {
+        res.status(400).json({error: 'Unsupported Saaras REST language code.'});
+        return;
+      }
+      if (!Buffer.isBuffer(req.body)) {
+        res.status(400).json({error: 'Send a supported audio file as the request body.'});
+        return;
+      }
+      try {
+        const result = await transcribeAudioWithSarvam({
+          fileBuffer: req.body,
+          mimeType,
+          durationMs,
+          languageCode,
+        });
+        res.json(result);
+      } catch (error: unknown) {
+        if (error instanceof SarvamClientError) {
+          res.status(error.statusCode).json({error: error.message});
+          return;
+        }
+        res.status(500).json({error: 'Unexpected error during speech transcription.'});
+      }
+    }
+  );
+
+  app.post(
+    '/api/speech/dictate',
+    express.raw({type: ['audio/*'], limit: '8mb'}),
+    async (req, res) => {
+      if (isTaskIntelRateLimited(req.ip || 'unknown')) {
+        res.status(429).json({error: 'Rate limit exceeded. Please wait a minute before trying again.'});
+        return;
+      }
+      const mimeType = req.headers['content-type']?.split(';')[0]?.trim().toLowerCase() ?? '';
+      const durationHeader = req.headers['x-audio-duration-ms'];
+      const durationMs = typeof durationHeader === 'string' ? Number(durationHeader) : NaN;
+      const languageHeader = req.headers['x-dictate-language-code'];
+      const languageCode = typeof languageHeader === 'string' ? languageHeader : '';
+      if (!Object.hasOwn(DICTATE_LANGUAGE_CODES, languageCode)) {
+        res.status(400).json({error: 'Unsupported Dictate language code.'});
+        return;
+      }
+      if (!Buffer.isBuffer(req.body)) {
+        res.status(400).json({error: 'Send a supported audio file as the request body.'});
+        return;
+      }
+      try {
+        const result = await dictateAudioWithSarvam({
+          fileBuffer: req.body,
+          mimeType,
+          durationMs,
+          languageCode,
+        });
+        res.json(result);
+      } catch (error: unknown) {
+        if (error instanceof SarvamClientError) {
+          res.status(error.statusCode).json({error: error.message});
+          return;
+        }
+        res.status(500).json({error: 'Unexpected error during smart dictation.'});
+      }
+    }
+  );
+
+  app.post(
+    '/api/speech/synthesize',
+    handleTaskIntelRoute(async (body) => {
+      if (typeof body !== 'object' || body === null || !('text' in body) || typeof body.text !== 'string') {
+        throw new SarvamClientError('text must be a string.', 400);
+      }
+      const languageCode = 'languageCode' in body ? body.languageCode : 'en-IN';
+      if (typeof languageCode !== 'string' || !SARVAM_REST_LANGUAGE_CODES.includes(languageCode as (typeof SARVAM_REST_LANGUAGE_CODES)[number])) {
+        throw new SarvamClientError('Unsupported Bulbul language code.', 400);
+      }
+      return synthesizeSpeechWithSarvam(body.text, languageCode);
+    })
   );
 
   const DOC_EXTRACT_WINDOW_MS = 60_000;

@@ -6,7 +6,6 @@ import {
   Calendar,
   FileText,
   Image as ImageIcon,
-  Mic,
   Paperclip,
   X,
 } from 'lucide-react';
@@ -25,7 +24,7 @@ import type {
   TaskCategory,
 } from '../../types';
 import {cn} from '../../utils';
-import {Badge, Button, Card} from '../ui';
+import {Button, Card, VoiceCaptureButton} from '../ui';
 
 export interface TaskComposerProps {
   onSubmitTask: (input: CreateTaskInput) => Promise<void>;
@@ -51,7 +50,6 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
   const [formError, setFormError] = useState<string | null>(null);
-  const [voiceNoteVisible, setVoiceNoteVisible] = useState(false);
 
   const docProvider = getDocumentProcessingProvider();
   const hasDraft =
@@ -125,7 +123,6 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
     setCvAnalysisError(null);
     setUploadError(null);
     setFormError(null);
-    setVoiceNoteVisible(false);
   };
 
   const handleInternshipCvAnalysis = async () => {
@@ -157,12 +154,21 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
 
     setFormError(null);
     setUploadError(null);
-    await onSubmitTask({
-      rawInput: trimmed,
-      category,
-      deadline: deadline || undefined,
-      attachments,
-    });
+    try {
+      await onSubmitTask({
+        rawInput: trimmed,
+        category,
+        deadline: deadline || undefined,
+        attachments,
+        internshipCvAnalysis: cvAnalysis ?? undefined,
+      });
+    } catch (error) {
+      setFormError(
+        error instanceof Error
+          ? error.message
+          : 'Task analysis failed. Please try again.'
+      );
+    }
   };
 
   return (
@@ -189,6 +195,14 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               'disabled:opacity-60 disabled:cursor-not-allowed',
               formError ? 'border-danger-ink' : 'border-border-subtle hover:border-border-strong'
             )}
+          />
+
+          <VoiceCaptureButton
+            disabled={isSubmitting}
+            onTranscript={(transcript) => {
+              setRawInput(transcript);
+              setFormError(null);
+            }}
           />
 
           {formError && (
@@ -391,6 +405,9 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                 <h3 className="text-sm font-semibold text-navy-900">
                   CV comparison
                 </h3>
+                <p className="text-xs text-success-ink">
+                  Comparison ready. Save this task to keep the evidence and checklist in its workspace.
+                </p>
                 <p className="text-[11px] text-ink-muted">
                   Matches include exact CV text. Suggestions are conditional;
                   only add details that are accurate.
@@ -494,18 +511,6 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               Attach file
             </Button>
 
-            <button
-              type="button"
-              onClick={() => setVoiceNoteVisible((prev) => !prev)}
-              aria-describedby="voice-coming-soon-note"
-              className="inline-flex h-9 items-center gap-1.5 rounded-lg border border-dashed border-border-strong bg-surface-subtle px-3 text-xs font-medium text-ink-secondary transition-colors hover:text-navy-900 cursor-pointer"
-            >
-              <Mic className="h-3.5 w-3.5 text-ink-muted" aria-hidden="true" />
-              <span>Voice</span>
-              <Badge tone="neutral" size="sm">
-                Soon
-              </Badge>
-            </button>
           </div>
 
           <div className="flex items-center gap-2">
@@ -534,21 +539,17 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               disabled={isUploading}
               rightIcon={<ArrowRight className="h-4 w-4" aria-hidden="true" />}
             >
-              {isSubmitting ? 'Analyzing…' : 'Analyze task'}
+              {isSubmitting
+                ? 'Analyzing…'
+                : cvAnalysis
+                  ? 'Save & open workspace'
+                  : 'Analyze task'}
             </Button>
           </div>
         </div>
 
-        <p
-          id="voice-coming-soon-note"
-          className={cn(
-            'text-[11px] text-ink-muted transition-opacity',
-            voiceNoteVisible ? 'text-violet-700 font-medium' : ''
-          )}
-        >
-          {voiceNoteVisible
-            ? 'Voice capture is coming soon (planned via Saaras v4). Type your task or attach a PDF, PNG, or JPG above for now.'
-            : 'Accepts PDF, PNG, or JPG up to 10 MB · Task analysis is powered by Sarvam 105B (document content extraction via Sarvam Document AI is not yet integrated).'}
+        <p className="text-[11px] text-ink-muted">
+          Accepts PDF, PNG, or JPG up to 10 MB · Voice notes are limited to 30 seconds and can be edited before task analysis.
         </p>
       </form>
     </Card>
