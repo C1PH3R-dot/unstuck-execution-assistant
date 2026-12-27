@@ -13,6 +13,8 @@ import {TASK_CATEGORIES} from '../../data';
 import {
   getDocumentProcessingProvider,
   analyzeInternshipCv,
+  createManualJobDescriptionAttachment,
+  MAX_MANUAL_JOB_DESCRIPTION_CHARS,
   uploadDocument,
   validateDocumentFile,
 } from '../../services';
@@ -39,6 +41,7 @@ interface PendingUpload {
 
 export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const uploadedFilesRef = useRef(new Map<string, File>());
 
   const [rawInput, setRawInput] = useState('');
   const [category, setCategory] = useState<TaskCategory>('Career');
@@ -49,6 +52,8 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   const [isAnalyzingCv, setIsAnalyzingCv] = useState(false);
   const [pendingUploads, setPendingUploads] = useState<PendingUpload[]>([]);
   const [uploadError, setUploadError] = useState<string | null>(null);
+  const [showPasteJobDescription, setShowPasteJobDescription] = useState(false);
+  const [pastedJobDescription, setPastedJobDescription] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
 
   const docProvider = getDocumentProcessingProvider();
@@ -94,6 +99,7 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
             )
           );
         });
+        uploadedFilesRef.current.set(attachment.id, file);
         setCvAnalysisError(null);
         setCvAnalysis(null);
         setAttachments((prev) => [...prev, attachment]);
@@ -110,15 +116,54 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
   };
 
   const removeAttachment = (attachmentId: string) => {
+    uploadedFilesRef.current.delete(attachmentId);
     setCvAnalysis(null);
     setCvAnalysisError(null);
     setAttachments((prev) => prev.filter((item) => item.id !== attachmentId));
+  };
+
+  const retryAttachment = async (attachment: TaskAttachment) => {
+    const file = uploadedFilesRef.current.get(attachment.id);
+    if (!file) return;
+    const retryId = `retry-${Date.now().toString(36)}`;
+    setPendingUploads((prev) => [...prev, {id: retryId, name: file.name, progress: 10}]);
+    try {
+      const retried = await uploadDocument(file, (percent) => {
+        setPendingUploads((prev) => prev.map((item) => item.id === retryId ? {...item, progress: percent} : item));
+      });
+      const replacement = {...retried, id: attachment.id, documentRole: attachment.documentRole};
+      uploadedFilesRef.current.set(replacement.id, file);
+      setAttachments((prev) => prev.map((item) => item.id === attachment.id ? replacement : item));
+      setCvAnalysis(null);
+      setCvAnalysisError(null);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Could not retry document extraction.');
+    } finally {
+      setPendingUploads((prev) => prev.filter((item) => item.id !== retryId));
+    }
+  };
+
+  const addPastedJobDescription = () => {
+    try {
+      const attachment = createManualJobDescriptionAttachment(pastedJobDescription);
+      setAttachments((prev) => [...prev, attachment]);
+      setPastedJobDescription('');
+      setShowPasteJobDescription(false);
+      setUploadError(null);
+      setCvAnalysis(null);
+      setCvAnalysisError(null);
+    } catch (error) {
+      setUploadError(error instanceof Error ? error.message : 'Could not add the job description text.');
+    }
   };
 
   const handleReset = () => {
     setRawInput('');
     setDeadline('');
     setAttachments([]);
+    uploadedFilesRef.current.clear();
+    setPastedJobDescription('');
+    setShowPasteJobDescription(false);
     setCvAnalysis(null);
     setCvAnalysisError(null);
     setUploadError(null);
@@ -358,10 +403,16 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                           </div>
                         </div>
 
-                        <div className="grid w-full grid-cols-[minmax(0,1fr)_2.25rem] items-center gap-2 sm:flex sm:w-auto sm:shrink-0">
+                        <div className="grid w-full grid-cols-[minmax(0,1fr)_auto_2.25rem] items-center gap-2 sm:flex sm:w-auto sm:shrink-0">
+                          {file.extractionStatus === 'failed' && uploadedFilesRef.current.has(file.id) && (
+                            <Button type="button" size="sm" variant="secondary" disabled={isUploading || isSubmitting} onClick={() => void retryAttachment(file)}>
+                              Retry extraction
+                            </Button>
+                          )}
                           <select
                             aria-label={`Document role for ${file.name}`}
                             value={file.documentRole ?? 'general'}
+                            disabled={isUploading || isSubmitting}
                             onChange={(e) => {
                               const role = e.target.value as DocumentRole;
                               setCvAnalysis(null);
@@ -384,12 +435,21 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
                           <button
                             type="button"
                             onClick={() => removeAttachment(file.id)}
+                            disabled={isUploading || isSubmitting}
                             aria-label={`Remove ${file.name}`}
                             className="inline-flex h-10 w-9 shrink-0 items-center justify-center rounded-xl border border-border-subtle bg-surface text-ink-muted transition-[background-color,border-color,color] duration-150 hover:border-violet-200 hover:bg-violet-50 hover:text-violet-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-violet-200 cursor-pointer sm:h-9"
                           >
                             <X className="h-3.5 w-3.5" aria-hidden="true" />
                           </button>
                         </div>
+                        {file.extractionStatus === 'failed' && (
+                          <p role="alert" className="mt-1 text-[11px] text-danger-ink">
+                            Extraction failed: {file.extractionError ?? 'No text was extracted.'}
+                          </p>
+                        )}
+                        {file.extractionStatus === 'extracted' && (
+                          <p className="mt-1 text-[11px] text-success-ink">Text extracted and ready to use.</p>
+                        )}
                       </li>
                     );
                   })}
@@ -494,6 +554,28 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
           </section>
         )}
 
+        {showPasteJobDescription && (
+          <section className="space-y-2 border-t border-border-subtle px-4 py-4 sm:px-6 lg:px-8">
+            <label htmlFor="pasted-job-description" className="block text-xs font-semibold text-navy-900">Paste job description text</label>
+            <textarea
+              id="pasted-job-description"
+              value={pastedJobDescription}
+              maxLength={MAX_MANUAL_JOB_DESCRIPTION_CHARS}
+              onChange={(event) => setPastedJobDescription(event.target.value)}
+              rows={6}
+              placeholder="Paste the role requirements and description here. This text is used as the job description for comparison."
+              className="w-full rounded-xl border border-border-subtle bg-surface px-3.5 py-3 text-sm leading-relaxed text-ink placeholder:text-ink-muted focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)]"
+            />
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <span className="text-[11px] text-ink-muted">{pastedJobDescription.length.toLocaleString()} / {MAX_MANUAL_JOB_DESCRIPTION_CHARS.toLocaleString()} characters</span>
+              <div className="flex gap-2">
+                <Button type="button" size="sm" variant="ghost" onClick={() => { setShowPasteJobDescription(false); setPastedJobDescription(''); }}>Cancel</Button>
+                <Button type="button" size="sm" variant="secondary" disabled={!pastedJobDescription.trim()} onClick={addPastedJobDescription}>Add job description</Button>
+              </div>
+            </div>
+          </section>
+        )}
+
         {isSubmitting && (
           <div
             role="status"
@@ -523,6 +605,15 @@ export function TaskComposer({onSubmitTask, isSubmitting}: TaskComposerProps) {
               className="min-h-10 rounded-xl px-4"
             >
               Attach file
+            </Button>
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              disabled={isSubmitting}
+              onClick={() => setShowPasteJobDescription(true)}
+            >
+              Paste job description
             </Button>
 
           </div>

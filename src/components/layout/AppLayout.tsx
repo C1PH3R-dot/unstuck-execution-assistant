@@ -3,6 +3,7 @@ import type {ReactNode} from 'react';
 import {Menu, Zap} from 'lucide-react';
 import {BrandMark, Link} from '../ui';
 import {AppSidebar} from './AppSidebar';
+import {SarvamReadinessIndicator} from './SarvamReadinessIndicator';
 
 export interface AppLayoutProps {
   currentPath: string;
@@ -81,7 +82,10 @@ export function AppLayout({
         <footer className="border-t border-white/15 bg-navy-950/35 px-5 py-5 backdrop-blur-xl sm:px-8">
           <div className="mx-auto flex max-w-6xl flex-col gap-1.5 text-xs text-page-muted sm:flex-row sm:items-center sm:justify-between">
             <span>UNSTUCK · From Overwhelmed to Done.</span>
-            <span>Local prototype · Saved automatically in your browser</span>
+            <div className="flex flex-col gap-1.5 sm:items-end">
+              <SarvamReadinessIndicator />
+              <span>Local prototype · Saved automatically in your browser</span>
+            </div>
           </div>
         </footer>
       </div>

@@ -24,6 +24,7 @@ import {
   PageHeader,
   Select,
   Textarea,
+  DeliverableLanguageTools,
 } from '../components';
 import {DELIVERABLE_TYPE_LABELS} from '../types';
 import type {Deliverable, DeliverableType, Responsibility} from '../types';
@@ -299,6 +300,8 @@ export function DeliverablesPage({
                 : activeDeliverable.providerLabel
             }
           />
+
+          <DeliverableLanguageTools text={draftContent} />
 
           <div className="flex flex-col gap-3 border-t border-border-subtle pt-5 sm:flex-row sm:items-center sm:justify-between">
             <p className="text-xs text-ink-secondary">

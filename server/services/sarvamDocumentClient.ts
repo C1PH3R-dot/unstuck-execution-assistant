@@ -80,6 +80,9 @@ function extractTextFromResults(payload: unknown): string {
   }
 
   const combined = chunks.join('\n\n').trim();
+  if (!combined) {
+    throw new SarvamClientError('No readable text was found in this document. Try a clearer file or paste the text instead.', 422);
+  }
   if (combined.length > MAX_EXTRACTED_CHARS) {
     return combined.slice(0, MAX_EXTRACTED_CHARS);
   }

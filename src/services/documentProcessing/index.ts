@@ -34,4 +34,5 @@ export function uploadDocument(
 
 export * from './types';
 export {mockDocumentProcessingProvider} from './mockProvider';
+export {createManualJobDescriptionAttachment, MAX_MANUAL_JOB_DESCRIPTION_CHARS} from './manualJobDescription';
 export {sarvamDocumentProcessingProvider} from './sarvamProvider';

@@ -114,10 +114,15 @@ export const sarvamDocumentProcessingProvider: DocumentProcessingProvider = {
         | (DocumentExtractionResult & {error?: string})
         | null;
 
-      if (!response.ok || !payload || payload.extractionStatus !== 'extracted') {
+      const hasReadableText = typeof payload?.extractedText === 'string' && payload.extractedText.trim().length > 0;
+      if (!response.ok || !payload || payload.extractionStatus !== 'extracted' || !hasReadableText) {
         const errorMessage =
           typeof payload?.error === 'string'
             ? payload.error
+            : typeof payload?.extractionError === 'string'
+              ? payload.extractionError
+              : response.ok && payload?.extractionStatus === 'extracted'
+                ? 'Document extraction returned no readable text.'
             : `Document extraction failed (${response.status}).`;
         onProgress?.(100);
         return {

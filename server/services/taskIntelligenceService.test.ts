@@ -21,6 +21,9 @@ import {buildInternshipApplicationChecklist, createStructuredTask, getRecommende
 import {loadAppState, saveAppState, STATE_STORAGE_KEY} from '../../src/services/storage.ts';
 import {synthesizeSpeech} from '../../src/services/speechSynthesis/index.ts';
 import {dictateAudio} from '../../src/services/speechTranscription/dictation.ts';
+import {checkSarvamReadiness} from '../../src/services/sarvamReadiness.ts';
+import {translateText} from '../../src/services/multilingual/index.ts';
+import {createManualJobDescriptionAttachment, MAX_MANUAL_JOB_DESCRIPTION_CHARS} from '../../src/services/documentProcessing/manualJobDescription.ts';
 import {
   classifyQualificationEvidence,
   isQualificationEvidenceRelevant,
@@ -42,6 +45,130 @@ const sampleInternshipAnalysis: InternshipCvAnalysis = {
   analyzedAt: '2026-01-01T00:00:00.000Z',
   providerLabel: 'Test provider',
 };
+
+test('Sarvam readiness reads the configured flag without exposing endpoint metadata', async () => {
+  let requestedUrl = '';
+  const configured = await checkSarvamReadiness(async (input) => {
+    requestedUrl = String(input);
+    return new Response(JSON.stringify({configured: true, model: 'private-model-name'}));
+  });
+  assert.equal(requestedUrl, '/api/sarvam/status');
+  assert.deepEqual(configured, {status: 'available'});
+  const missing = await checkSarvamReadiness(async () => new Response(JSON.stringify({configured: false, model: 'sarvam-105b'})));
+  assert.deepEqual(missing, {status: 'missing'});
+});
+
+test('Sarvam readiness reports malformed, failed, and timed-out status checks as unavailable', async () => {
+  assert.deepEqual(await checkSarvamReadiness(async () => new Response('{}')), {status: 'unavailable'});
+  assert.deepEqual(await checkSarvamReadiness(async () => new Response('{}', {status: 503})), {status: 'unavailable'});
+  assert.equal(createManualJobDescriptionAttachment('Local-only preparation still works.').extractionStatus, 'extracted');
+  const timedOut = await checkSarvamReadiness((_input, init) => new Promise((_resolve, reject) => {
+    init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
+  }), 5);
+  assert.deepEqual(timedOut, {status: 'unavailable'});
+});
+
+test('deliverable translation returns a separate result, chunks long drafts, and retains retryable errors', async () => {
+  const original = `${'Review each requirement carefully. '.repeat(50)}`;
+  const previousFetch = globalThis.fetch;
+  const requests: string[] = [];
+  globalThis.fetch = async (_input, init) => {
+    const body = JSON.parse(String(init?.body)) as {input: string};
+    requests.push(body.input);
+    return new Response(JSON.stringify({translatedText: `translated:${body.input}`}));
+  };
+  try {
+    const translated = await translateText(original, 'hi-IN', 'formal');
+    assert.notEqual(translated, original);
+    assert.equal(original.startsWith('Review each requirement'), true);
+    assert.ok(requests.length > 1);
+    assert.ok(requests.every((part) => part.length <= 1000));
+    globalThis.fetch = async () => new Response(JSON.stringify({error: 'Translation service unavailable.'}), {status: 503});
+    await assert.rejects(translateText('Draft text', 'hi-IN', 'formal'), /Translation service unavailable/);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('manual job descriptions become extracted role-tagged attachments with a safe size cap', () => {
+  const attachment = createManualJobDescriptionAttachment('  Required: Python and clear communication.  ');
+  assert.equal(attachment.documentRole, 'job_description');
+  assert.equal(attachment.extractionStatus, 'extracted');
+  assert.equal(attachment.extractedText, 'Required: Python and clear communication.');
+  assert.equal(attachment.mimeType, 'text/plain');
+  assert.equal(attachment.providerLabel, 'Pasted by you');
+  assert.throws(() => createManualJobDescriptionAttachment('   '), /Paste the job description/);
+  assert.throws(() => createManualJobDescriptionAttachment('x'.repeat(MAX_MANUAL_JOB_DESCRIPTION_CHARS + 1)), /characters or fewer/);
+});
+
+test('Document AI rejects completed jobs with no readable extracted text', async () => {
+  const previousKey = process.env.SARVAM_API_KEY;
+  const previousFetch = globalThis.fetch;
+  process.env.SARVAM_API_KEY = 'mock-sarvam-test-key';
+  const replies = [
+    {job_id: 'empty-text-job'},
+    {job_state: 'completed'},
+    {documents: [{pages: [{blocks: []}]}]},
+  ];
+  globalThis.fetch = async () => new Response(JSON.stringify(replies.shift()));
+  try {
+    await assert.rejects(extractDocumentWithSarvam({
+      fileBuffer: Buffer.from('pdf-bytes'), fileName: 'resume.pdf', mimeType: 'application/pdf',
+    }),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 422 && /No readable text/.test(error.message));
+  } finally {
+    globalThis.fetch = previousFetch;
+    if (previousKey === undefined) delete process.env.SARVAM_API_KEY;
+    else process.env.SARVAM_API_KEY = previousKey;
+  }
+});
+
+test('document provider keeps empty-text extraction failures visible on the attachment', async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({error: 'No readable text was found in this document.'}), {status: 422});
+  try {
+    const file = new File(['mock-pdf'], 'resume.pdf', {type: 'application/pdf'});
+    const attachment = await sarvamDocumentProcessingProvider.uploadDocument(file);
+    assert.equal(attachment.extractionStatus, 'failed');
+    assert.match(attachment.extractionError ?? '', /No readable text/);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('document provider rejects a malformed extracted success response with no text', async () => {
+  const previousFetch = globalThis.fetch;
+  globalThis.fetch = async () => new Response(JSON.stringify({extractionStatus: 'extracted'}));
+  try {
+    const attachment = await sarvamDocumentProcessingProvider.uploadDocument(new File(['pdf'], 'resume.pdf', {type: 'application/pdf'}));
+    assert.equal(attachment.extractionStatus, 'failed');
+    assert.match(attachment.extractionError ?? '', /no readable text/i);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
+
+test('failed document extraction can be retried with the same file and recover extracted text', async () => {
+  const previousFetch = globalThis.fetch;
+  let attempts = 0;
+  globalThis.fetch = async () => {
+    attempts += 1;
+    return attempts === 1
+      ? new Response(JSON.stringify({error: 'Temporary extraction failure.'}), {status: 502})
+      : new Response(JSON.stringify({extractionStatus: 'extracted', extractedText: 'Python project experience.'}));
+  };
+  try {
+    const file = new File(['pdf'], 'resume.pdf', {type: 'application/pdf'});
+    const failed = await sarvamDocumentProcessingProvider.uploadDocument(file);
+    const recovered = await sarvamDocumentProcessingProvider.uploadDocument(file);
+    assert.equal(failed.extractionStatus, 'failed');
+    assert.equal(recovered.extractionStatus, 'extracted');
+    assert.equal(recovered.extractedText, 'Python project experience.');
+    assert.equal(attempts, 2);
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
 
 test('Mayura proxy sends documented model and supports code-mixed translation with mocked fetch', async () => {
   const oldKey = process.env.SARVAM_API_KEY;
@@ -790,6 +917,98 @@ const validModelOutput = {
 function mockedCompletion(content: string) {
   return async () => ({content, model: 'mock-sarvam'});
 }
+
+test('uploaded CV and pasted JD flow through comparison into a locally saved task', async () => {
+  const previousFetch = globalThis.fetch;
+  const previousProvider = getTaskIntelligenceProvider();
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const savedValues = new Map<string, string>();
+  const requestCounts = new Map<string, number>();
+  const taskAnalysis: TaskAnalysis = {
+    objective: 'Prepare an internship application.', category: 'Career', possibleDeadline: null,
+    deadlineNote: '', keyRequirements: ['Proficiency in Python'], missingInformation: ['Recipient'],
+    potentialBlockers: [], suggestedPriority: 'medium', priorityRationale: 'Prepare materials.',
+    actionableSteps: [{id: 'step-review', title: 'Review application materials', completed: false, priority: 'high', estimatedMinutes: 5}],
+    recommendedNextAction: 'Review the application materials.', deliverableLabel: 'Email draft',
+    suggestedDeliverableType: 'internship-email', analyzedAt: '2026-01-01T00:00:00.000Z', providerLabel: 'Sarvam 105B test',
+  };
+  globalThis.fetch = async (input, init) => {
+    const path = String(input);
+    requestCounts.set(path, (requestCounts.get(path) ?? 0) + 1);
+    if (path === '/api/documents/extract') {
+      return new Response(JSON.stringify({extractionStatus: 'extracted', extractedText: 'Used Python 3 to analyze survey data.', providerLabel: 'Sarvam Document AI'}));
+    }
+    if (path === '/api/task-intelligence/internship-cv-analysis') {
+      const comparison = await runInternshipCvAnalysis(JSON.parse(String(init?.body)), mockedCompletion(JSON.stringify(validModelOutput)));
+      return new Response(JSON.stringify(comparison));
+    }
+    if (path === '/api/task-intelligence/analyze') return new Response(JSON.stringify(taskAnalysis));
+    if (path === '/api/decisions/task-assessment') return new Response('{}', {status: 503});
+    throw new Error(`Unexpected mocked request: ${path}`);
+  };
+  Object.defineProperty(globalThis, 'window', {
+    configurable: true,
+    value: {localStorage: {
+      getItem: (key: string) => savedValues.get(key) ?? null,
+      setItem: (key: string, value: string) => { savedValues.set(key, value); },
+      removeItem: (key: string) => { savedValues.delete(key); },
+    }},
+  });
+
+  try {
+    const uploadedCv = await sarvamDocumentProcessingProvider.uploadDocument(new File(['mock CV PDF'], 'resume.pdf', {type: 'application/pdf'}));
+    const attachments = [
+      {...uploadedCv, documentRole: 'cv' as const},
+      createManualJobDescriptionAttachment('Requirements: Proficiency in Python, excellent written communication skills, and experience leading student projects.'),
+    ];
+    const comparison = await sarvamTaskIntelligenceProvider.analyzeInternshipCv(attachments);
+    assert.equal(comparison.matchedQualifications.length, 1);
+    assert.equal(comparison.missingQualifications.length, 1);
+    assert.equal(comparison.unclearQualifications.length, 1);
+
+    setTaskIntelligenceProvider(sarvamTaskIntelligenceProvider);
+    const task = await createStructuredTask({rawInput: 'Prepare my internship application.', category: 'Career', attachments, internshipCvAnalysis: comparison});
+    assert.equal(task.attachments[0].extractedText, 'Used Python 3 to analyze survey data.');
+    assert.deepEqual(task.internshipCvAnalysis, comparison);
+    assert.ok(task.steps.some((step) => step.title.includes('Check whether you have evidence for: experience leading student projects')));
+    assert.ok(task.steps.some((step) => step.title.includes('Clarify CV evidence for: excellent written communication skills')));
+
+    assert.equal(saveAppState({tasks: [task], deliverables: [], rescueSessions: [], activityLog: []}), true);
+    assert.deepEqual(loadAppState().state?.tasks[0].internshipCvAnalysis, comparison);
+    assert.equal(requestCounts.get('/api/documents/extract'), 1);
+    assert.equal(requestCounts.get('/api/task-intelligence/internship-cv-analysis'), 1);
+    assert.equal(requestCounts.get('/api/task-intelligence/analyze'), 1);
+  } finally {
+    globalThis.fetch = previousFetch;
+    setTaskIntelligenceProvider(previousProvider);
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
+});
+
+test('original and translated deliverable text reach separate on-demand Bulbul requests', async () => {
+  const previousFetch = globalThis.fetch;
+  const savedDeliverable = {content: 'Dear hiring team, I am applying for the internship.'};
+  const requestedTexts: string[] = [];
+  globalThis.fetch = async (input, init) => {
+    if (String(input) === '/api/translation/translate') {
+      return new Response(JSON.stringify({translatedText: 'नमस्ते, मैं इंटर्नशिप के लिए आवेदन कर रहा हूँ।'}));
+    }
+    requestedTexts.push((JSON.parse(String(init?.body)) as {text: string}).text);
+    return new Response(JSON.stringify({audioBase64: 'YWJjZA==', mimeType: 'audio/mpeg'}));
+  };
+  try {
+    const translated = await translateText(savedDeliverable.content, 'hi-IN', 'formal');
+    const originalAudio = await synthesizeSpeech(savedDeliverable.content, 'hi-IN');
+    const translatedAudio = await synthesizeSpeech(translated, 'hi-IN');
+    assert.equal(originalAudio.mimeType, 'audio/mpeg');
+    assert.equal(translatedAudio.mimeType, 'audio/mpeg');
+    assert.deepEqual(requestedTexts, [savedDeliverable.content, translated]);
+    assert.equal(savedDeliverable.content, 'Dear hiring team, I am applying for the internship.');
+  } finally {
+    globalThis.fetch = previousFetch;
+  }
+});
 
 function validOutputForQualification(
   qualification: string,
