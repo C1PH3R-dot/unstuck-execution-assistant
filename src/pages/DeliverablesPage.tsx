@@ -113,10 +113,10 @@ export function DeliverablesPage({
     setHasUnsavedChanges(false);
     setSavedNotice(false);
     setCopiedNotice(false);
-  }, [activeDeliverable?.id]);
+  }, [activeDeliverable?.id, activeDeliverable?.title, activeDeliverable?.content]);
 
   const handleGenerate = async () => {
-    if (!selectedTaskId) return;
+    if (!selectedTaskId || isGenerating) return;
     setIsGenerating(true);
     try {
       const created = await onCreateDeliverable(selectedTaskId, selectedType);
@@ -129,7 +129,7 @@ export function DeliverablesPage({
   };
 
   const handleSave = () => {
-    if (!activeDeliverable) return;
+    if (!activeDeliverable || !hasUnsavedChanges) return;
     onUpdateDeliverable(activeDeliverable.id, {
       title: draftTitle.trim() || activeDeliverable.title,
       content: draftContent,

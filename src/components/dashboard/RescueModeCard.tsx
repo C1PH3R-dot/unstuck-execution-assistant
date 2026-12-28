@@ -21,7 +21,7 @@ export function RescueModeCard({
     >
       <div className="space-y-4">
         <div className="flex items-center justify-between gap-3">
-          <span className="inline-flex items-center gap-2 text-xs font-medium text-violet-200">
+          <span data-tour="rescue-mode" className="inline-flex items-center gap-2 text-xs font-medium text-violet-200">
             <Zap className="h-4 w-4" aria-hidden="true" />
             <span>10-Minute Rescue Mode</span>
           </span>

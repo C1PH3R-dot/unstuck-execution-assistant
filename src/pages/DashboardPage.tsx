@@ -1,7 +1,8 @@
 import {useState} from 'react';
-import {AlertTriangle, X} from 'lucide-react';
+import {AlertTriangle, Compass, X} from 'lucide-react';
 import {
   ActiveTasksOverview,
+  Button,
   CompletedTasksOverview,
   NextBestActionCard,
   PageContainer,
@@ -21,6 +22,8 @@ export interface DashboardPageProps {
   onDismissRecovery: () => void;
   onCreateTask: (input: CreateTaskInput) => Promise<Responsibility>;
   onNavigate: (to: string) => void;
+  onStartTour: () => void;
+  hasSeenTour: boolean;
 }
 
 export function DashboardPage({
@@ -31,6 +34,8 @@ export function DashboardPage({
   onDismissRecovery,
   onCreateTask,
   onNavigate,
+  onStartTour,
+  hasSeenTour,
 }: DashboardPageProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
 
@@ -92,18 +97,23 @@ export function DashboardPage({
       )}
 
       <AuroraBackground className="rounded-3xl px-5 py-6 sm:px-8 sm:py-8">
-        <header className="space-y-2">
-          <p className="text-sm font-semibold text-violet-200">
-            From Overwhelmed to Done.
-          </p>
-          <h1 className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink-on-dark leading-[1.12]">
-            <span className="sr-only">Let&apos;s get things moving.</span>
-            <span aria-hidden="true" className="flex flex-wrap items-baseline gap-x-2">
-              <span>Let&apos;s get things</span>
-              <FlipWords words={['moving.', 'started.', 'unstuck.']} className="text-violet-200" />
-            </span>
-          </h1>
-        </header>
+        <div className="flex flex-wrap items-start justify-between gap-4">
+          <header className="space-y-2">
+            <p className="text-sm font-semibold text-violet-200">
+              From Overwhelmed to Done.
+            </p>
+            <h1 data-tour="dashboard-overview" className="font-display text-3xl sm:text-4xl font-semibold tracking-tight text-ink-on-dark leading-[1.12]">
+              <span className="sr-only">Let&apos;s get things moving.</span>
+              <span aria-hidden="true" className="flex flex-wrap items-baseline gap-x-2">
+                <span>Let&apos;s get things</span>
+                <FlipWords words={['moving.', 'started.', 'unstuck.']} className="text-violet-200" />
+              </span>
+            </h1>
+          </header>
+          <Button variant="secondary" size="sm" onClick={onStartTour} leftIcon={<Compass className="h-3.5 w-3.5" aria-hidden="true" />}>
+            {hasSeenTour ? 'Replay tour' : 'Take a tour'}
+          </Button>
+        </div>
       </AuroraBackground>
 
       <TaskComposer

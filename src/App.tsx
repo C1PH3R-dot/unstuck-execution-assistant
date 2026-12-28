@@ -1,6 +1,8 @@
-import {AppLayout} from './components';
+import {useState} from 'react';
+import {AppLayout, ProductTour} from './components';
 import {getRouteDefinition} from './data';
 import {useDocumentTitle, useRouter, useTasks} from './hooks';
+import {hasSeenProductTour} from './services/productTour';
 import {
   DashboardPage,
   DeliverablesPage,
@@ -29,6 +31,8 @@ function extractDynamicId(path: string, prefix: string): string | undefined {
 
 export default function App() {
   const {currentPath, navigate} = useRouter();
+  const [tourActive, setTourActive] = useState(false);
+  const [hasSeenTour, setHasSeenTour] = useState(hasSeenProductTour);
   const {
     tasks,
     deliverables,
@@ -78,6 +82,8 @@ export default function App() {
           onDismissRecovery={dismissRecoveryNotice}
           onCreateTask={createTask}
           onNavigate={navigate}
+          onStartTour={() => setTourActive(true)}
+          hasSeenTour={hasSeenTour}
         />
       );
     }
@@ -149,7 +155,7 @@ export default function App() {
     return <NotFoundPage attemptedPath={currentPath} onNavigate={navigate} />;
   };
 
-  return (
+  return <>
     <AppLayout
       currentPath={currentPath}
       onNavigate={navigate}
@@ -157,5 +163,10 @@ export default function App() {
     >
       {renderPage()}
     </AppLayout>
-  );
+    <ProductTour
+      active={tourActive}
+      currentPath={currentPath}
+      onClose={() => { setTourActive(false); setHasSeenTour(true); }}
+    />
+  </>;
 }

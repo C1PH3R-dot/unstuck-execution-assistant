@@ -358,7 +358,7 @@ export function VoiceCaptureButton({onTranscript, disabled = false, label = 'Rec
         </div>
       </fieldset>
       <div className="grid gap-2.5 sm:grid-cols-[minmax(0,1fr)_auto] sm:items-end">
-        <label className="min-w-0 text-xs font-semibold text-navy-900">Speech language
+        <label data-tour="voice-language-tools" className="min-w-0 text-xs font-semibold text-navy-900">Speech language
           <select disabled={isRecording || isTranscribing} value={language} onChange={(event) => setLanguage(event.target.value as WorkflowLanguageCode)} className="mt-1.5 block h-11 w-full rounded-xl border border-border-subtle bg-surface px-3 text-sm font-normal text-navy-900 shadow-xs transition-[border-color,box-shadow] duration-150 hover:border-violet-200 focus:border-violet-600 focus:outline-none focus:shadow-[var(--shadow-focus-violet)] disabled:opacity-50">
             {WORKFLOW_LANGUAGES.map((item) => <option key={item.code} value={item.code}>{item.label}</option>)}
           </select>

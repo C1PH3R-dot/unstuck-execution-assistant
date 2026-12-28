@@ -91,6 +91,9 @@ export function buildInternshipApplicationChecklist(
     const unclear = comparison.unclearQualifications.find(
       (item) => item.qualification === requirement.qualification
     );
+    const partial = comparison.partialQualifications?.find(
+      (item) => item.qualification === requirement.qualification
+    );
     const missing = comparison.missingQualifications.includes(requirement.qualification);
     if (matched) {
       addStep(
@@ -101,6 +104,12 @@ export function buildInternshipApplicationChecklist(
       addStep(
         `Clarify CV evidence for: ${requirement.qualification}`,
         `Confirmed job requirement; CV status is unclear. ${unclear.reason} Add details only if accurate. Job-description evidence: “${requirement.jobDescriptionEvidence}”.`,
+        'high'
+      );
+    } else if (partial) {
+      addStep(
+        `Strengthen evidence for: ${requirement.qualification}`,
+        `Partial CV evidence: “${partial.cvEvidence}” ${partial.reason} Add further detail only if accurate. Job-description evidence: “${requirement.jobDescriptionEvidence}”.`,
         'high'
       );
     } else if (missing) {
@@ -228,6 +237,7 @@ export async function createStructuredTask(
     (sum, step) => sum + step.estimatedMinutes,
     0
   );
+  const firstAction = steps.find((step) => !step.completed);
 
   return {
     id: createTaskId(),
@@ -237,7 +247,7 @@ export async function createStructuredTask(
     priority: prismAssessment.urgency.level,
     estimatedMinutes,
     progress: 0,
-    nextStep: analysis.recommendedNextAction,
+    nextStep: firstAction?.title ?? analysis.recommendedNextAction,
     deliverableLabel: analysis.deliverableLabel,
     deadline: analysis.possibleDeadline ?? undefined,
     attachments: input.attachments ? [...input.attachments] : [],
@@ -254,3 +264,4 @@ export async function createStructuredTask(
 export * from './types';
 export {mockTaskIntelligenceProvider} from './mockProvider';
 export {sarvamTaskIntelligenceProvider} from './sarvamProvider';
+export {buildCvJdComparisonView} from './cvJdComparison';

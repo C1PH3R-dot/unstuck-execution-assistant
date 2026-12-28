@@ -8,6 +8,7 @@ export * from './VoiceCaptureButton';
 export * from './ListenButton';
 export * from './TranslatePanel';
 export * from './DeliverableLanguageTools';
+export * from './ProductTour';
 export * from './Input';
 export * from './Link';
 export * from './StatusBadge';

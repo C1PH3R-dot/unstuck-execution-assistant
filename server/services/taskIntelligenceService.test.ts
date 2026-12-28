@@ -1,4 +1,5 @@
 import assert from 'node:assert/strict';
+import {readFileSync} from 'node:fs';
 import test from 'node:test';
 import {
   runInternshipCvAnalysis,
@@ -24,13 +25,23 @@ import {dictateAudio} from '../../src/services/speechTranscription/dictation.ts'
 import {checkSarvamReadiness} from '../../src/services/sarvamReadiness.ts';
 import {translateText} from '../../src/services/multilingual/index.ts';
 import {createManualJobDescriptionAttachment, MAX_MANUAL_JOB_DESCRIPTION_CHARS} from '../../src/services/documentProcessing/manualJobDescription.ts';
+import {hasSeenProductTour, PRODUCT_TOUR_STORAGE_KEY, saveProductTourExit} from '../../src/services/productTour.ts';
 import {
   classifyQualificationEvidence,
   isQualificationEvidenceRelevant,
 } from '../../src/services/taskIntelligence/evidence.ts';
+import {buildCvJdComparisonView} from '../../src/services/taskIntelligence/cvJdComparison.ts';
+
 import type {DocumentRole, TaskAttachment} from '../../src/types/execution.ts';
 import {ExecutionStatus} from '../../src/types/execution.ts';
+import {appStateReducer as reducer} from '../../src/hooks/useTasks.ts';
+import type {TasksAppState, TasksAppAction} from '../../src/hooks/useTasks.ts';
 import type {InternshipCvAnalysis, Responsibility, TaskAnalysis} from '../../src/types/execution.ts';
+import {TaskComposer} from '../../src/components/dashboard/TaskComposer.tsx';
+import {TaskWorkspacePage} from '../../src/pages/TaskWorkspacePage.tsx';
+import {CvJdComparisonPanel} from '../../src/components/dashboard/CvJdComparisonPanel.tsx';
+import {createElement} from 'react';
+import {renderToStaticMarkup} from 'react-dom/server';
 
 const sampleInternshipAnalysis: InternshipCvAnalysis = {
   requiredQualifications: [
@@ -66,6 +77,26 @@ test('Sarvam readiness reports malformed, failed, and timed-out status checks as
     init?.signal?.addEventListener('abort', () => reject(new DOMException('Aborted', 'AbortError')));
   }), 5);
   assert.deepEqual(timedOut, {status: 'unavailable'});
+});
+
+test('product tour dismissal and completion persist under the versioned key and storage errors are safe', () => {
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: {localStorage: {
+    getItem: (key: string) => values.get(key) ?? null,
+    setItem: (key: string, value: string) => { values.set(key, value); },
+  }}});
+  try {
+    assert.equal(hasSeenProductTour(), false);
+    saveProductTourExit('dismissed');
+    assert.equal(values.get(PRODUCT_TOUR_STORAGE_KEY), 'dismissed');
+    assert.equal(hasSeenProductTour(), true);
+    saveProductTourExit('completed');
+    assert.equal(values.get(PRODUCT_TOUR_STORAGE_KEY), 'completed');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow);
+    else Reflect.deleteProperty(globalThis, 'window');
+  }
 });
 
 test('deliverable translation returns a separate result, chunks long drafts, and retains retryable errors', async () => {
@@ -899,6 +930,7 @@ const validModelOutput = {
       cvEvidence: 'Used Python 3 to analyze survey data.',
     },
   ],
+  partialQualifications: [],
   missingQualifications: ['experience leading student projects'],
   unclearQualifications: [
     {
@@ -968,6 +1000,8 @@ test('uploaded CV and pasted JD flow through comparison into a locally saved tas
 
     setTaskIntelligenceProvider(sarvamTaskIntelligenceProvider);
     const task = await createStructuredTask({rawInput: 'Prepare my internship application.', category: 'Career', attachments, internshipCvAnalysis: comparison});
+    assert.equal(task.nextStep, task.steps.find((step) => !step.completed)?.title);
+    assert.equal(task.steps[0].id, task.analysis?.actionableSteps[0].id);
     assert.equal(task.attachments[0].extractedText, 'Used Python 3 to analyze survey data.');
     assert.deepEqual(task.internshipCvAnalysis, comparison);
     assert.ok(task.steps.some((step) => step.title.includes('Check whether you have evidence for: experience leading student projects')));
@@ -1147,6 +1181,268 @@ test('accepts safe suggestions without a mandatory phrase prefix', async () => {
   );
 });
 
+test('partial requirement evidence is returned separately with a quote and qualitative assessment', async () => {
+  const requirement = 'Proficiency in Python and SQL';
+  const cvEvidence = 'Used Python 3 to analyze survey data.';
+  const inputAttachments = [
+    {...attachments[0], extractedText: cvEvidence},
+    {...attachments[1], extractedText: `Requirements: ${requirement}`},
+  ];
+  const output = {
+    requiredQualifications: [{qualification: requirement, jobDescriptionEvidence: requirement}],
+    matchedQualifications: [],
+    partialQualifications: [{qualification: requirement, cvEvidence, reason: 'Python is evidenced, but SQL experience is not shown.'}],
+    missingQualifications: [],
+    unclearQualifications: [],
+    cvImprovementSuggestions: [{qualification: requirement, suggestion: 'If accurate, describe any SQL work separately.'}],
+  };
+  const result = await runInternshipCvAnalysis({attachments: inputAttachments}, mockedCompletion(JSON.stringify(output)));
+  assert.equal(result.requirementComparisons[0].status, 'partial');
+  assert.equal(result.requirementComparisons[0].cvEvidence, cvEvidence);
+  assert.equal(result.suitabilityAssessment.verdict, 'Partial fit');
+  assert.equal(result.prioritizedRecommendations[0].qualification, requirement);
+  assert.match(result.prioritizedRecommendations[0].recommendation, /SQL/);
+});
+
+test('partial qualification evidence must quote the supplied CV exactly', async () => {
+  const requirement = 'Proficiency in Python and SQL';
+  const output = {
+    requiredQualifications: [{qualification: requirement, jobDescriptionEvidence: requirement}],
+    matchedQualifications: [],
+    partialQualifications: [{qualification: requirement, cvEvidence: 'Built distributed SQL systems.', reason: 'SQL is evidenced.'}],
+    missingQualifications: [], unclearQualifications: [], cvImprovementSuggestions: [],
+  };
+  await assert.rejects(
+    runInternshipCvAnalysis({attachments: [attachments[0], {...attachments[1], extractedText: `Requirements: ${requirement}`}]}, mockedCompletion(JSON.stringify(output))),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 502 && /partialQualifications\.cvEvidence/.test(error.message)
+  );
+});
+
+test('comparison view distinguishes no CV evidence from inability to verify and avoids percentages', () => {
+  const view = buildCvJdComparisonView({
+    requiredQualifications: [
+      {qualification: 'Python', jobDescriptionEvidence: 'Python required'},
+      {qualification: 'SQL', jobDescriptionEvidence: 'SQL preferred'},
+    ],
+    matchedQualifications: [],
+    missingQualifications: ['Python'],
+    unclearQualifications: [{qualification: 'SQL', reason: 'The CV does not describe database work.'}],
+    partialQualifications: [],
+    cvImprovementSuggestions: [],
+    analyzedAt: '2026-01-01T00:00:00.000Z',
+    providerLabel: 'Test provider',
+  });
+  assert.equal(view.requirementComparisons[0].status, 'missing');
+  assert.match(view.requirementComparisons[0].explanation, /does not establish that you lack/);
+  assert.equal(view.requirementComparisons[1].status, 'unable_to_verify');
+  assert.equal(view.suitabilityAssessment.verdict, 'Partial fit');
+  assert.doesNotMatch(view.suitabilityAssessment.reasoning, /%|\d+ out of/);
+  assert.deepEqual(view.prioritizedRecommendations.map((item) => item.status), ['missing', 'unable_to_verify']);
+});
+
+test('Composer and saved Workspace render every requirement, verdict, evidence, and prioritised recommendation', () => {
+  const requirements = [
+    ['TypeScript', 'TypeScript required'], ['React', 'React required'],
+    ['Accessibility testing', 'Accessibility testing required'], ['REST APIs', 'REST APIs required'],
+    ['Git', 'Git required'], ['Responsive design', 'Responsive design required'],
+    ['Written communication', 'Written communication required'],
+  ].map(([qualification, jobDescriptionEvidence]) => ({qualification, jobDescriptionEvidence}));
+  const analysis: InternshipCvAnalysis = {
+    requiredQualifications: requirements,
+    matchedQualifications: [
+      {qualification: 'TypeScript', cvEvidence: 'Built a TypeScript application.'},
+      {qualification: 'React', cvEvidence: 'Created interfaces in React.'},
+    ],
+    missingQualifications: ['Git', 'Responsive design'],
+    unclearQualifications: [
+      {qualification: 'Accessibility testing', reason: 'The CV mentions inclusive interfaces but no testing practice.'},
+      {qualification: 'REST APIs', reason: 'The CV does not give enough information to verify API work.'},
+    ],
+    partialQualifications: [{qualification: 'Written communication', cvEvidence: 'Prepared project documentation.', reason: 'Documentation is evidenced; broader professional communication is not verified.'}],
+    cvImprovementSuggestions: [{qualification: 'Git', suggestion: 'If accurate, add a specific example of version-control use.'}],
+    analyzedAt: '2026-01-01T00:00:00.000Z', providerLabel: 'Sarvam 105B (server-side)',
+  };
+  const attachment = makeAttachment('comparison-cv', 'cv', 'Built a TypeScript application. Created interfaces in React.');
+  const view = buildCvJdComparisonView(analysis);
+  assert.equal(view.requirementComparisons.length, 7);
+  assert.deepEqual(view.requirementComparisons.map((item) => item.status), ['matched', 'matched', 'unable_to_verify', 'unable_to_verify', 'missing', 'missing', 'partial']);
+  assert.match(view.requirementComparisons.find((item) => item.qualification === 'Git')?.explanation ?? '', /does not establish that you lack/);
+  assert.equal(view.requirementComparisons.find((item) => item.qualification === 'Written communication')?.cvEvidence, 'Prepared project documentation.');
+  assert.deepEqual(view.prioritizedRecommendations.map((item) => item.qualification), ['Git', 'Responsive design', 'Written communication', 'Accessibility testing', 'REST APIs']);
+
+  const savedTask = {
+    id: 'task-seven', title: 'Apply for Frontend Developer Intern', description: 'Prepare the application.', category: 'Career' as const,
+    priority: 'medium' as const, estimatedMinutes: 5, progress: 0, nextStep: 'Review the requirements.', deliverableLabel: 'Email draft',
+    attachments: [attachment, makeAttachment('comparison-jd', 'job_description', requirements.map((item) => item.jobDescriptionEvidence).join('\n'))],
+    internshipCvAnalysis: analysis, status: ExecutionStatus.NotStarted, steps: [],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  } as Responsibility;
+  const savedState = {tasks: [savedTask], deliverables: [], rescueSessions: [], activityLog: []};
+  const hydratedTask = reducer(savedState, {
+    type: 'task_updated', taskId: savedTask.id, patch: {internshipCvAnalysis: analysis},
+    nowIso: '2026-01-02T00:00:00.000Z', activityId: 'comparison-retry',
+  }).tasks[0];
+  assert.deepEqual(hydratedTask.steps, savedTask.steps);
+  assert.deepEqual(hydratedTask.internshipCvAnalysis, analysis);
+  assert.equal(buildCvJdComparisonView(hydratedTask.internshipCvAnalysis!).requirementComparisons.length, 7);
+  assert.equal(typeof TaskComposer, 'function');
+  assert.equal(typeof TaskWorkspacePage, 'function');
+  const panelMarkup = renderToStaticMarkup(createElement(CvJdComparisonPanel, {analysis, showSaveHint: true}));
+  const workspaceMarkup = renderToStaticMarkup(createElement(TaskWorkspacePage, {
+    task: hydratedTask, relatedDeliverables: [], onNavigate: () => undefined, onUpdateTask: () => undefined,
+    onSetStatus: () => true, onToggleStep: () => undefined, onAddStep: () => undefined,
+    onDeleteTask: () => undefined, onCreateDeliverable: async () => null,
+  }));
+  for (const item of requirements) assert.match(panelMarkup, new RegExp(item.qualification));
+  assert.match(panelMarkup, /Partial fit/);
+  assert.match(panelMarkup, /Built a TypeScript application/);
+  assert.match(panelMarkup, /does not establish that you lack/);
+  assert.match(panelMarkup, /version-control/);
+  assert.match(panelMarkup, /Prioritised application recommendations/);
+  assert.match(workspaceMarkup, /CV vs Job Description Analysis/);
+  assert.match(readFileSync(new URL('../../src/components/dashboard/TaskComposer.tsx', import.meta.url), 'utf8'), /CvJdComparisonPanel analysis=\{cvAnalysis\}/);
+  assert.doesNotMatch(JSON.stringify(hydratedTask.analysis?.keyRequirements ?? []), /TypeScript|React|Accessibility testing|REST APIs|Responsive design/);
+  assert.equal(requirements.length, 7);
+  assert.match(view.suitabilityAssessment.reasoning, /direct CV evidence/);
+  assert.match(view.requirementComparisons[0].cvEvidence ?? '', /TypeScript application/);
+  assert.match(view.prioritizedRecommendations[0].recommendation, /version-control/);
+});
+
+test('execution reducer preserves task progress through edits, statuses, persistence and deliverable linking while rejecting duplicate transitions', () => {
+  const step = {id: 'step-a', title: 'First action', completed: false, priority: 'high' as const, estimatedMinutes: 10};
+  const task = {
+    id: 'task-execution', title: 'Original title', description: 'Original description', category: 'Career' as const,
+    priority: 'medium' as const, estimatedMinutes: 10, progress: 0, nextStep: step.title, deliverableLabel: 'Draft',
+    attachments: [], status: ExecutionStatus.NotStarted, steps: [step],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  } as Responsibility;
+  const initial: TasksAppState = {tasks: [task], deliverables: [], rescueSessions: [], activityLog: []};
+  let actionSequence = 0;
+  const action = (overrides: Record<string, unknown>) => ({nowIso: '2026-01-02T00:00:00.000Z', activityId: `act-${actionSequence++}`, ...overrides}) as TasksAppAction;
+  assert.equal(reducer(initial, action({type: 'task_created', task})).tasks.length, 1);
+
+  const appended = {id: 'step-b', title: 'Second action', completed: false, priority: 'medium' as const, estimatedMinutes: 5};
+  const appendedOnce = reducer(initial, action({type: 'task_updated', taskId: task.id, patch: {appendSteps: [appended]}}));
+  const appendedTwice = reducer(appendedOnce, action({type: 'task_updated', taskId: task.id, patch: {appendSteps: [appended]}}));
+  assert.equal(appendedTwice.tasks[0].steps.filter((item) => item.id === appended.id).length, 1);
+  assert.equal(appendedTwice.tasks[0].estimatedMinutes, 15);
+  const updatedDetails = reducer(initial, action({type: 'task_updated', taskId: task.id, patch: {title: 'Renamed task', description: 'Edited details'}}));
+  assert.equal(updatedDetails.tasks[0].steps[0].completed, false);
+  assert.equal(updatedDetails.tasks[0].progress, 0);
+  const completedActionId = action({type: 'action_step_toggled', taskId: task.id, stepId: step.id});
+  const completedAction = reducer(updatedDetails, completedActionId);
+  assert.equal(completedAction.tasks[0].steps[0].completed, true);
+  assert.equal(completedAction.tasks[0].progress, 100);
+  assert.equal(completedAction.tasks[0].status, ExecutionStatus.InProgress);
+  assert.equal(completedAction.tasks[0].nextStep, 'All actions checked off. Confirm when required work is finished.');
+  const reopenedActionId = action({type: 'action_step_toggled', taskId: task.id, stepId: step.id});
+  const reopenedAction = reducer(completedAction, reopenedActionId);
+  assert.equal(reopenedAction.tasks[0].steps[0].completed, false);
+  assert.equal(reopenedAction.tasks[0].progress, 0);
+  assert.equal(reopenedAction.tasks[0].status, ExecutionStatus.InProgress);
+  assert.equal(reopenedAction.tasks[0].nextStep, step.title);
+  const duplicateReopen = reducer(reopenedAction, reopenedActionId);
+  assert.equal(duplicateReopen.tasks[0].steps[0].completed, false);
+  assert.equal(duplicateReopen.tasks[0].progress, 0);
+  const completedAgain = reducer(reopenedAction, action({type: 'action_step_toggled', taskId: task.id, stepId: step.id}));
+  assert.equal(completedAgain.tasks[0].steps[0].completed, true);
+  assert.equal(completedAgain.tasks[0].progress, 100);
+  const refreshedDuplicate = reducer(completedAction, completedActionId);
+  assert.equal(refreshedDuplicate.tasks[0].steps[0].completed, true);
+  assert.equal(refreshedDuplicate.tasks[0].progress, 100);
+
+  const previousWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
+  const values = new Map<string, string>();
+  Object.defineProperty(globalThis, 'window', {configurable: true, value: {localStorage: {
+    getItem: (key: string) => values.get(key) ?? null, setItem: (key: string, value: string) => {values.set(key, value);}, removeItem: (key: string) => {values.delete(key);},
+  }}});
+  try {
+    assert.equal(saveAppState({tasks: reopenedAction.tasks, deliverables: [], rescueSessions: [], activityLog: reopenedAction.activityLog}), true);
+    const reopenedAfterRefresh = loadAppState().state?.tasks[0];
+    assert.equal(reopenedAfterRefresh?.steps[0].completed, false);
+    assert.equal(reopenedAfterRefresh?.progress, 0);
+    assert.equal(saveAppState({tasks: completedAgain.tasks, deliverables: [], rescueSessions: [], activityLog: completedAgain.activityLog}), true);
+    const reloaded = loadAppState().state?.tasks[0];
+    assert.equal(reloaded?.steps[0].completed, true);
+    assert.equal(reloaded?.progress, 100);
+    assert.equal(reloaded?.title, 'Renamed task');
+  } finally {
+    if (previousWindow) Object.defineProperty(globalThis, 'window', previousWindow); else Reflect.deleteProperty(globalThis, 'window');
+  }
+
+  const confirmed = reducer(completedAgain, action({type: 'task_status_changed', taskId: task.id, nextStatus: ExecutionStatus.Completed, confirmedCompleted: true}));
+  assert.equal(confirmed.tasks[0].status, ExecutionStatus.Completed);
+  const reopenedAfterConfirmation = reducer(confirmed, action({type: 'task_status_changed', taskId: task.id, nextStatus: ExecutionStatus.InProgress}));
+  assert.equal(reopenedAfterConfirmation.tasks[0].status, ExecutionStatus.InProgress);
+  const premature = reducer(initial, action({type: 'task_status_changed', taskId: task.id, nextStatus: ExecutionStatus.Completed}));
+  assert.equal(premature.tasks[0].status, ExecutionStatus.NotStarted);
+  const reopenedConfirmedStep = reducer(confirmed, action({type: 'action_step_toggled', taskId: task.id, stepId: step.id}));
+  assert.equal(reopenedConfirmedStep.tasks[0].steps[0].completed, false);
+  assert.equal(reopenedConfirmedStep.tasks[0].progress, 0);
+  assert.equal(reopenedConfirmedStep.tasks[0].status, ExecutionStatus.InProgress);
+
+  assert.equal(reducer(initial, action({type: 'action_step_added', taskId: task.id, step})).tasks[0].steps.length, 1);
+
+  const output = {id: 'deliverable-one', responsibilityId: task.id, taskTitle: task.title, title: 'Draft', type: 'report-outline' as const, content: 'Initial', origin: 'ai-draft' as const, externallyCompleted: false, createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z', providerLabel: 'test'};
+  const state = {...confirmed, deliverables: []};
+  const created = reducer(state, action({type: 'deliverable_created', deliverable: output, taskTitle: task.title}));
+  assert.equal(reducer(created, action({type: 'deliverable_created', deliverable: output, taskTitle: task.title})).deliverables.length, 1);
+  const renamed = reducer(created, action({type: 'task_updated', taskId: task.id, patch: {title: 'Latest title'}}));
+  assert.equal(renamed.deliverables[0].taskTitle, 'Latest title');
+  const savedDraft = reducer(renamed, action({type: 'deliverable_updated', deliverableId: output.id, patch: {title: 'Latest draft', content: 'Latest content'}}));
+  assert.equal(savedDraft.deliverables[0].responsibilityId, task.id);
+  assert.equal(savedDraft.deliverables[0].content, 'Latest content');
+  assert.equal(reducer(savedDraft, action({type: 'deliverable_updated', deliverableId: output.id, patch: {content: ''}})).deliverables[0].content, 'Latest content');
+});
+
+test('comparison verdict is strong only when each requirement has direct CV evidence', () => {
+  const base: InternshipCvAnalysis = {
+    requiredQualifications: [{qualification: 'Python', jobDescriptionEvidence: 'Python required'}],
+    matchedQualifications: [{qualification: 'Python', cvEvidence: 'Used Python in a project.'}],
+    missingQualifications: [], unclearQualifications: [], cvImprovementSuggestions: [],
+    analyzedAt: '2026-01-01T00:00:00.000Z', providerLabel: 'Test provider',
+  };
+  assert.equal(buildCvJdComparisonView(base).suitabilityAssessment.verdict, 'Strong fit');
+  assert.equal(buildCvJdComparisonView({...base, matchedQualifications: [], missingQualifications: ['Python']}).suitabilityAssessment.verdict, 'Weak fit');
+  const empty = buildCvJdComparisonView({...base, requiredQualifications: [], matchedQualifications: [], missingQualifications: []});
+  assert.equal(empty.suitabilityAssessment.verdict, 'Partial fit');
+  assert.match(empty.suitabilityAssessment.reasoning, /cannot be compared/);
+});
+
+test('partial comparison evidence becomes a truthful high-priority workspace action', () => {
+  const comparison: InternshipCvAnalysis = {
+    requiredQualifications: [{qualification: 'Python and SQL', jobDescriptionEvidence: 'Python and SQL required'}],
+    matchedQualifications: [], missingQualifications: [], unclearQualifications: [],
+    partialQualifications: [{qualification: 'Python and SQL', cvEvidence: 'Used Python for analysis.', reason: 'SQL is not evidenced.'}],
+    cvImprovementSuggestions: [], analyzedAt: '2026-01-01T00:00:00.000Z', providerLabel: 'Test provider',
+  };
+  const steps = buildInternshipApplicationChecklist(comparison, []);
+  assert.equal(steps[0].priority, 'high');
+  assert.match(steps[0].title, /Strengthen evidence/);
+  assert.match(steps[0].notes ?? '', /SQL is not evidenced/);
+});
+
+test('workspace comparison updates append checklist actions without replacing current task steps', () => {
+  const task = {
+    id: 'task-compare', title: 'Apply', description: 'Apply', category: 'Career' as const,
+    priority: 'medium' as const, estimatedMinutes: 5, progress: 0, nextStep: 'Review',
+    deliverableLabel: 'Email', attachments: [], status: ExecutionStatus.InProgress,
+    steps: [{id: 'existing', title: 'Existing user step', completed: true, priority: 'medium' as const, estimatedMinutes: 5}],
+    createdAt: '2026-01-01T00:00:00.000Z', updatedAt: '2026-01-01T00:00:00.000Z',
+  } as Responsibility;
+  const appended = {id: 'generated', title: 'Review a CV requirement', completed: false, priority: 'high' as const, estimatedMinutes: 5};
+  const state = {tasks: [task], deliverables: [], rescueSessions: [], activityLog: []};
+  const result = reducer(state, {
+    type: 'task_updated', taskId: task.id,
+    patch: {appendSteps: [appended], internshipCvAnalysis: sampleInternshipAnalysis},
+    nowIso: '2026-01-02T00:00:00.000Z', activityId: 'activity-comparison',
+  });
+  assert.deepEqual(result.tasks[0].steps.map((step) => step.id), ['existing', 'generated']);
+  assert.equal(result.tasks[0].steps[0].completed, true);
+  assert.equal(result.tasks[0].estimatedMinutes, 10);
+  assert.equal('appendSteps' in result.tasks[0], false);
+});
+
 test('rejects comparison when the CV is missing', async () => {
   let called = false;
   await assert.rejects(
@@ -1175,17 +1471,35 @@ test('rejects comparison when the job description is missing', async () => {
   );
 });
 
-test('rejects malformed model output', async () => {
+test('rejects empty extracted CV text without calling Sarvam', async () => {
+  let called = false;
   await assert.rejects(
-    runInternshipCvAnalysis({attachments}, mockedCompletion('{not-json')),
+    runInternshipCvAnalysis({attachments: [{...attachments[0], extractedText: ''}, attachments[1]]}, async () => {
+      called = true;
+      return {content: '{}', model: 'mock-sarvam'};
+    }),
+    (error: unknown) => error instanceof SarvamClientError && error.statusCode === 400
+  );
+  assert.equal(called, false);
+});
+
+test('rejects malformed model output after a single controlled repair attempt', async () => {
+  let callCount = 0;
+  await assert.rejects(
+    runInternshipCvAnalysis({attachments}, async () => {
+      callCount++;
+      return {content: '{not-json', model: 'mock-sarvam'};
+    }),
     (error: unknown) =>
       error instanceof SarvamClientError &&
       error.statusCode === 502 &&
+      /source-grounded/i.test(error.message) &&
       /malformed JSON/.test(error.message)
   );
+  assert.equal(callCount, 2);
 });
 
-test('rejects fabricated CV evidence for a claimed match', async () => {
+test('rejects fabricated CV evidence for a claimed match after a single controlled repair attempt', async () => {
   const fabricatedOutput = {
     ...validModelOutput,
     matchedQualifications: [
@@ -1195,19 +1509,25 @@ test('rejects fabricated CV evidence for a claimed match', async () => {
       },
     ],
   };
+  let callCount = 0;
   await assert.rejects(
     runInternshipCvAnalysis(
       {attachments},
-      mockedCompletion(JSON.stringify(fabricatedOutput))
+      async () => {
+        callCount++;
+        return {content: JSON.stringify(fabricatedOutput), model: 'mock-sarvam'};
+      }
     ),
     (error: unknown) =>
       error instanceof SarvamClientError &&
       error.statusCode === 502 &&
+      /source-grounded/i.test(error.message) &&
       /cvEvidence.*quote its source/.test(error.message)
   );
+  assert.equal(callCount, 2);
 });
 
-test('rejects qualifications that are not stated in the job description', async () => {
+test('rejects qualifications that are not stated in the job description after a single controlled repair attempt', async () => {
   const fabricatedOutput = {
     ...validModelOutput,
     requiredQualifications: [
@@ -1218,16 +1538,182 @@ test('rejects qualifications that are not stated in the job description', async 
       ...validModelOutput.requiredQualifications.slice(1),
     ],
   };
+  let callCount = 0;
   await assert.rejects(
     runInternshipCvAnalysis(
       {attachments},
-      mockedCompletion(JSON.stringify(fabricatedOutput))
+      async () => {
+        callCount++;
+        return {content: JSON.stringify(fabricatedOutput), model: 'mock-sarvam'};
+      }
     ),
     (error: unknown) =>
       error instanceof SarvamClientError &&
       error.statusCode === 502 &&
+      /source-grounded/i.test(error.message) &&
       /qualification.*quote its source/.test(error.message)
   );
+  assert.equal(callCount, 2);
+});
+
+test('recovers from a blank/malformed model response via one controlled repair attempt', async () => {
+  let callCount = 0;
+  const result = await runInternshipCvAnalysis(
+    {attachments},
+    async () => {
+      callCount++;
+      if (callCount === 1) return {content: '{not-json', model: 'mock-sarvam'};
+      return {content: JSON.stringify(validModelOutput), model: 'mock-sarvam'};
+    }
+  );
+  assert.equal(callCount, 2);
+  assert.equal(result.matchedQualifications[0].cvEvidence, attachments[0].extractedText);
+});
+
+test('accepts verbatim CV evidence despite whitespace and punctuation differences', async () => {
+  const cvText = 'Used Python 3\nto analyze survey data.';
+  const inputAttachments = [
+    {...attachments[0], extractedText: cvText},
+    attachments[1],
+  ];
+  const output = {
+    ...validModelOutput,
+    matchedQualifications: [
+      {qualification: 'Proficiency in Python', cvEvidence: 'Used   Python 3 to analyze survey data.'},
+    ],
+  };
+  const result = await runInternshipCvAnalysis(
+    {attachments: inputAttachments},
+    mockedCompletion(JSON.stringify(output))
+  );
+  assert.equal(result.matchedQualifications[0].cvEvidence, cvText);
+});
+
+test('preserves the exact verbatim quote when the model includes punctuation', async () => {
+  const cvText = 'Used Python 3 to analyze survey data.';
+  const inputAttachments = [
+    {...attachments[0], extractedText: cvText},
+    attachments[1],
+  ];
+  const output = {
+    ...validModelOutput,
+    matchedQualifications: [
+      {qualification: 'Proficiency in Python', cvEvidence: 'Used Python 3 to analyze survey data.'},
+    ],
+  };
+  const result = await runInternshipCvAnalysis(
+    {attachments: inputAttachments},
+    mockedCompletion(JSON.stringify(output))
+  );
+  assert.equal(result.matchedQualifications[0].cvEvidence, cvText);
+});
+
+test('classifies a requirement with no usable CV evidence honestly as missing', async () => {
+  const inputAttachments = [
+    {...attachments[0], extractedText: 'I have no relevant experience yet.'},
+    {...attachments[1], extractedText: 'Requirements: Proficiency in Python, excellent written communication skills.'},
+  ];
+  const output = {
+    requiredQualifications: [
+      {qualification: 'Proficiency in Python', jobDescriptionEvidence: 'Proficiency in Python'},
+      {qualification: 'excellent written communication skills', jobDescriptionEvidence: 'excellent written communication skills'},
+    ],
+    matchedQualifications: [],
+    partialQualifications: [],
+    missingQualifications: ['Proficiency in Python', 'excellent written communication skills'],
+    unclearQualifications: [],
+    cvImprovementSuggestions: [],
+  };
+  const result = await runInternshipCvAnalysis(
+    {attachments: inputAttachments},
+    mockedCompletion(JSON.stringify(output))
+  );
+  assert.deepEqual(result.missingQualifications.sort(), ['Proficiency in Python', 'excellent written communication skills'].sort());
+  assert.equal(result.matchedQualifications.length, 0);
+});
+
+test('NovaTech fictional CV: classifies all requirements accurately', async () => {
+  const cvText = [
+    'Frontend Developer Intern resume',
+    'HTML5/CSS3: Intermediate (layout, responsive design basics)',
+    'JavaScript: Basic (variables, functions, DOM)',
+    'React: Beginner (components, props, introductory useState)',
+    'REST APIs: Conceptual understanding, limited hands-on practice',
+    'Git/GitHub: Basic workflows (clone, commit, pull)',
+    'Debugging: Basic debugging and layout fixes',
+    'TypeScript: No practical experience',
+    'Collaboration: Interested in collaborative development, not proven professional remote-team experience',
+  ].join('\n');
+  const jdText = [
+    'Requirements:',
+    '- HTML5/CSS3',
+    '- JavaScript',
+    '- React',
+    '- REST APIs',
+    '- Git/GitHub',
+    '- Debugging',
+    '- TypeScript',
+    '- Collaboration',
+  ].join('\n');
+  const inputAttachments = [
+    makeAttachment('cv', 'cv', cvText),
+    makeAttachment('jd', 'job_description', jdText),
+  ];
+  const result = await runInternshipCvAnalysis(
+    {attachments: inputAttachments},
+    mockedCompletion(JSON.stringify({
+      requiredQualifications: [
+        {qualification: 'HTML5/CSS3', jobDescriptionEvidence: 'HTML5/CSS3'},
+        {qualification: 'JavaScript', jobDescriptionEvidence: 'JavaScript'},
+        {qualification: 'React', jobDescriptionEvidence: 'React'},
+        {qualification: 'REST APIs', jobDescriptionEvidence: 'REST APIs'},
+        {qualification: 'Git/GitHub', jobDescriptionEvidence: 'Git/GitHub'},
+        {qualification: 'Debugging', jobDescriptionEvidence: 'Debugging'},
+        {qualification: 'TypeScript', jobDescriptionEvidence: 'TypeScript'},
+        {qualification: 'Collaboration', jobDescriptionEvidence: 'Collaboration'},
+      ],
+      matchedQualifications: [
+        {qualification: 'HTML5/CSS3', cvEvidence: 'HTML5/CSS3: Intermediate (layout, responsive design basics)'},
+        {qualification: 'JavaScript', cvEvidence: 'JavaScript: Basic (variables, functions, DOM)'},
+        {qualification: 'React', cvEvidence: 'React: Beginner (components, props, introductory useState)'},
+        {qualification: 'Git/GitHub', cvEvidence: 'Git/GitHub: Basic workflows (clone, commit, pull)'},
+        {qualification: 'Debugging', cvEvidence: 'Debugging: Basic debugging and layout fixes'},
+      ],
+      partialQualifications: [
+        {qualification: 'REST APIs', cvEvidence: 'REST APIs: Conceptual understanding, limited hands-on practice', reason: 'Conceptual understanding is evidenced; limited hands-on practice remains unverified.'},
+        {qualification: 'Collaboration', cvEvidence: 'Collaboration: Interested in collaborative development, not proven professional remote-team experience', reason: 'Interest is stated but no demonstrated experience is proven.'},
+      ],
+      missingQualifications: [],
+      unclearQualifications: [
+        {qualification: 'TypeScript', reason: 'The CV explicitly states no practical experience.'},
+      ],
+      cvImprovementSuggestions: [],
+    }))
+  );
+  assert.deepEqual(
+    result.requiredQualifications.map((item) => item.qualification),
+    ['HTML5/CSS3', 'JavaScript', 'React', 'REST APIs', 'Git/GitHub', 'Debugging', 'TypeScript', 'Collaboration']
+  );
+  assert.equal(result.matchedQualifications.length, 5);
+  assert.ok(result.matchedQualifications.some((item) => item.qualification === 'HTML5/CSS3'));
+  assert.ok(result.matchedQualifications.some((item) => item.qualification === 'JavaScript'));
+  assert.ok(result.matchedQualifications.some((item) => item.qualification === 'React'));
+  assert.ok(result.matchedQualifications.some((item) => item.qualification === 'Git/GitHub'));
+  assert.ok(result.matchedQualifications.some((item) => item.qualification === 'Debugging'));
+  assert.equal(result.partialQualifications.length, 2);
+  assert.ok(result.partialQualifications.some((item) => item.qualification === 'REST APIs'));
+  assert.ok(result.partialQualifications.some((item) => item.qualification === 'Collaboration'));
+  assert.equal(result.unclearQualifications.length, 1);
+  assert.equal(result.unclearQualifications[0].qualification, 'TypeScript');
+  assert.ok(result.unclearQualifications[0].reason.length > 0);
+  assert.equal(result.missingQualifications.length, 0);
+  // Every non-empty evidence quote must be an exact excerpt from the CV.
+  for (const item of [...result.matchedQualifications, ...result.partialQualifications]) {
+    assert.ok(cvText.includes(item.cvEvidence), `Evidence must quote the CV: ${item.qualification}`);
+  }
+  for (const requirement of result.requiredQualifications) {
+    assert.ok(jdText.includes(requirement.jobDescriptionEvidence), `JD evidence must quote the JD: ${requirement.qualification}`);
+  }
 });
 
 test('classifies genuine but unrelated CV text as unclear, not matched', async () => {
@@ -1281,6 +1767,26 @@ test('accepts unambiguous positive qualification evidence', () => {
     ),
     true
   );
+});
+
+test('recovers from a fabricated first attempt via one controlled repair attempt', async () => {
+  const fabricatedOutput = {
+    ...validModelOutput,
+    matchedQualifications: [
+      {qualification: 'Proficiency in Python', cvEvidence: 'Led a team of five engineers.'},
+    ],
+  };
+  let callCount = 0;
+  const result = await runInternshipCvAnalysis(
+    {attachments},
+    async (_input) => {
+      callCount++;
+      const content = callCount === 1 ? JSON.stringify(fabricatedOutput) : JSON.stringify(validModelOutput);
+      return {content, model: 'mock-sarvam'};
+    }
+  );
+  assert.equal(callCount, 2);
+  assert.equal(result.matchedQualifications[0].cvEvidence, attachments[0].extractedText);
 });
 
 test('classifier distinguishes supported, missing, unclear, and contradicted evidence', () => {
@@ -1513,6 +2019,50 @@ test('keeps a qualification missing when the CV has no related evidence', async 
   assert.equal(result.unclearQualifications.length, 0);
 });
 
+test('mock provider classifies fictional NovaTech CV accurately', async () => {
+  const cvText = [
+    'Frontend Developer Intern resume',
+    'HTML5/CSS3: Intermediate (layout, responsive design basics)',
+    'JavaScript: Basic (variables, functions, DOM)',
+    'React: Beginner (components, props, introductory useState)',
+    'REST APIs: Conceptual understanding, limited hands-on practice',
+    'Git/GitHub: Basic workflows (clone, commit, pull)',
+    'Debugging: Basic debugging and layout fixes',
+    'TypeScript: No practical experience',
+    'Collaboration: Interested in collaborative development, not proven professional remote-team experience',
+  ].join('\n');
+  const jdText = [
+    'Requirements:',
+    '- HTML5/CSS3',
+    '- JavaScript',
+    '- React',
+    '- REST APIs',
+    '- Git/GitHub',
+    '- Debugging',
+    '- TypeScript',
+    '- Collaboration',
+  ].join('\n');
+  const result = await mockTaskIntelligenceProvider.analyzeInternshipCv([
+    makeAttachment('cv', 'cv', cvText),
+    makeAttachment('jd', 'job_description', jdText),
+  ]);
+  const matched = result.matchedQualifications.map((item) => item.qualification);
+  const partial = result.partialQualifications?.map((item) => item.qualification) ?? [];
+  const unclear = result.unclearQualifications.map((item) => item.qualification);
+  assert.ok(matched.includes('HTML5/CSS3'));
+  assert.ok(matched.includes('JavaScript'));
+  assert.ok(matched.includes('React'));
+  assert.ok(matched.includes('Git/GitHub'));
+  assert.ok(matched.includes('Debugging'));
+  assert.ok(partial.includes('REST APIs'));
+  assert.ok(partial.includes('Collaboration'));
+  assert.ok(unclear.includes('TypeScript'));
+  assert.equal(result.missingQualifications.length, 0);
+  for (const item of result.partialQualifications ?? []) {
+    assert.ok(cvText.includes(item.cvEvidence), `Partial evidence must quote the CV: ${item.qualification}`);
+  }
+});
+
 test('mock provider returns deterministic, source-grounded comparisons', async () => {
   const mockAttachments = [
     makeAttachment(
@@ -1528,6 +2078,10 @@ test('mock provider returns deterministic, source-grounded comparisons', async (
         '- Proficiency in Python',
         '- Experience leading student projects',
         '- Proficiency in SQL',
+        '- Strong written communication',
+        '- Availability for a 12-week internship',
+        '- Currently enrolled in a Computer Science degree',
+        '- Familiarity with version control',
       ].join('\n')
     ),
   ];
@@ -1539,6 +2093,13 @@ test('mock provider returns deterministic, source-grounded comparisons', async (
   );
 
   assert.deepEqual(first.requiredQualifications, second.requiredQualifications);
+  assert.equal(first.requiredQualifications.length, 7);
+  assert.deepEqual(first.requiredQualifications.map(({qualification}) => qualification), [
+    'Proficiency in Python', 'Experience leading student projects', 'Proficiency in SQL',
+    'Strong written communication', 'Availability for a 12-week internship',
+    'Currently enrolled in a Computer Science degree', 'Familiarity with version control',
+  ]);
+  assert.equal(buildCvJdComparisonView(first).requirementComparisons.length, 7);
   assert.deepEqual(first.matchedQualifications, [
     {
       qualification: 'Proficiency in Python',
@@ -1552,7 +2113,10 @@ test('mock provider returns deterministic, source-grounded comparisons', async (
         'The CV contains partial or ambiguous evidence that needs clarification.',
     },
   ]);
-  assert.deepEqual(first.missingQualifications, ['Proficiency in SQL']);
+  assert.deepEqual(first.missingQualifications, [
+    'Proficiency in SQL', 'Strong written communication', 'Availability for a 12-week internship',
+    'Currently enrolled in a Computer Science degree', 'Familiarity with version control',
+  ]);
   assert.equal(
     first.cvImprovementSuggestions.some(({suggestion}) =>
       suggestion.includes('researchers')

@@ -47,6 +47,7 @@ export function AppLayout({
         <header className="sticky top-0 z-20 flex h-14 items-center justify-between gap-4 border-b border-border-subtle bg-surface/95 px-4 shadow-xs backdrop-blur-xl lg:hidden">
           <button
             type="button"
+            data-tour="deliverables-navigation"
             onClick={() => setMobileMenuOpen(true)}
             aria-label="Open navigation menu"
             aria-controls="mobile-sidebar"

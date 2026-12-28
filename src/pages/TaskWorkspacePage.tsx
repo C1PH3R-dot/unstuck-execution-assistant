@@ -47,6 +47,8 @@ import type {
 } from '../types';
 import type {UpdateTaskPatch} from '../hooks';
 import {cn, formatDate} from '../utils';
+import {analyzeInternshipCv, buildInternshipApplicationChecklist} from '../services/taskIntelligence';
+import {buildCvJdComparisonView} from '../services/taskIntelligence/cvJdComparison';
 
 export interface TaskWorkspacePageProps {
   task: Responsibility | undefined;
@@ -105,6 +107,8 @@ export function TaskWorkspacePage({
   const [deliverableError, setDeliverableError] = useState<string | null>(null);
   const [confirmCompleteOpen, setConfirmCompleteOpen] = useState(false);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
+  const [isComparingCvJd, setIsComparingCvJd] = useState(false);
+  const [cvJdComparisonError, setCvJdComparisonError] = useState<string | null>(null);
 
   useEffect(() => {
     if (!task) return;
@@ -140,6 +144,29 @@ export function TaskWorkspacePage({
   const completedSteps = task.steps.filter((step) => step.completed).length;
   const allStepsDone =
     task.steps.length > 0 && completedSteps === task.steps.length;
+  const cvAttachments = task.attachments.filter((item) => item.documentRole === 'cv');
+  const jobDescriptionAttachments = task.attachments.filter((item) => item.documentRole === 'job_description');
+  const hasCvJdAttachments = cvAttachments.length > 0 || jobDescriptionAttachments.length > 0 || Boolean(task.internshipCvAnalysis);
+  const hasUsableCvJdPair = cvAttachments.some((item) => item.extractedText?.trim()) && jobDescriptionAttachments.some((item) => item.extractedText?.trim());
+  const showCvJdAnalysis = hasCvJdAttachments || Boolean(task.internshipCvAnalysis);
+  const hasExtractedCvJd = hasUsableCvJdPair;
+  const cvJdView = task.internshipCvAnalysis ? buildCvJdComparisonView(task.internshipCvAnalysis) : null;
+
+
+  const handleCompareCvJd = async () => {
+    if (!hasExtractedCvJd || isComparingCvJd) return;
+    setIsComparingCvJd(true);
+    setCvJdComparisonError(null);
+    try {
+      const analysis = await analyzeInternshipCv(task.attachments);
+      const checklist = buildInternshipApplicationChecklist(analysis, task.attachments, task.analysis?.missingInformation ?? []);
+      onUpdateTask(task.id, {internshipCvAnalysis: analysis, ...(task.status === ExecutionStatus.Completed ? {} : {appendSteps: checklist})});
+    } catch (error) {
+      setCvJdComparisonError(error instanceof Error ? error.message : 'CV vs Job Description analysis failed. Try again.');
+    } finally {
+      setIsComparingCvJd(false);
+    }
+  };
 
   const handleSaveEdit = () => {
     const trimmedTitle = draftTitle.trim();
@@ -552,6 +579,9 @@ export function TaskWorkspacePage({
               </CardDescription>
             </CardHeader>
 
+            {relatedDeliverables.length === 0 && (
+              <p className="text-sm text-ink-secondary">No deliverables yet. Create a draft here to keep it linked to this task.</p>
+            )}
             {relatedDeliverables.length > 0 && (
               <ul className="divide-y divide-border-subtle border-y border-border-subtle">
                 {relatedDeliverables.map((item) => (
@@ -629,6 +659,7 @@ export function TaskWorkspacePage({
                 <p className="text-sm leading-relaxed text-ink-secondary">
                   {task.analysis.objective}
                 </p>
+                <p className="text-xs leading-relaxed text-ink-secondary"><span className="font-semibold text-navy-900">Recommended next action: </span>{task.nextStep}</p>
                 <div className="border-t border-border-subtle pt-4 space-y-2 text-xs text-ink-secondary">
                   <p>
                     <span className="font-medium text-navy-900">Deadline note: </span>
@@ -747,77 +778,70 @@ export function TaskWorkspacePage({
             )}
           </Card>
 
-          {task.internshipCvAnalysis && (
+          {showCvJdAnalysis && (
             <Card id="internship-comparison" padding="lg" className="space-y-4 scroll-mt-6">
               <div>
                 <h2 className="font-display text-base font-semibold text-navy-900">
-                  Internship CV comparison
+                  CV vs Job Description Analysis
                 </h2>
                 <p className="mt-1 text-xs text-ink-muted">
-                  Matches include exact CV text. Suggestions are conditional; only add details that are accurate.
+                  Requirement evidence comes from the supplied documents. Missing CV evidence does not prove that you lack a qualification.
                 </p>
               </div>
 
-              <div className="space-y-4 text-sm text-ink-secondary">
-                <section>
-                  <h3 className="text-xs font-semibold text-navy-900">Required qualifications</h3>
-                  {task.internshipCvAnalysis.requiredQualifications.length ? (
-                    <ul className="mt-1 list-disc space-y-1 pl-5">
-                      {task.internshipCvAnalysis.requiredQualifications.map((item, index) => (
-                        <li key={`${item.qualification}-${index}`}>
-                          {item.qualification} <span className="text-ink-muted">“{item.jobDescriptionEvidence}”</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : <p className="mt-1 text-xs text-ink-muted">No requirements returned.</p>}
-                </section>
-
-                <section>
-                  <h3 className="text-xs font-semibold text-navy-900">Matched in CV</h3>
-                  {task.internshipCvAnalysis.matchedQualifications.length ? (
-                    <ul className="mt-1 list-disc space-y-1 pl-5">
-                      {task.internshipCvAnalysis.matchedQualifications.map((item, index) => (
-                        <li key={`${item.qualification}-${index}`}>
-                          {item.qualification} <span className="text-ink-muted">“{item.cvEvidence}”</span>
-                        </li>
-                      ))}
-                    </ul>
-                  ) : <p className="mt-1 text-xs text-ink-muted">No matched qualifications.</p>}
-                </section>
-
-                <section>
-                  <h3 className="text-xs font-semibold text-navy-900">Missing from the CV</h3>
-                  {task.internshipCvAnalysis.missingQualifications.length ? (
-                    <ul className="mt-1 list-disc space-y-1 pl-5">
-                      {task.internshipCvAnalysis.missingQualifications.map((item, index) => <li key={`${item}-${index}`}>{item}</li>)}
-                    </ul>
-                  ) : <p className="mt-1 text-xs text-ink-muted">No qualifications were classified as missing.</p>}
-                </section>
-
-                <section>
-                  <h3 className="text-xs font-semibold text-navy-900">Unclear from the CV</h3>
-                  {task.internshipCvAnalysis.unclearQualifications.length ? (
-                    <ul className="mt-1 list-disc space-y-1 pl-5">
-                      {task.internshipCvAnalysis.unclearQualifications.map((item, index) => (
-                        <li key={`${item.qualification}-${index}`}>{item.qualification}: {item.reason}</li>
-                      ))}
-                    </ul>
-                  ) : <p className="mt-1 text-xs text-ink-muted">No qualifications were classified as unclear.</p>}
-                </section>
-
-                <section>
-                  <h3 className="text-xs font-semibold text-navy-900">CV improvement suggestions</h3>
-                  {task.internshipCvAnalysis.cvImprovementSuggestions.length ? (
-                    <ul className="mt-1 list-disc space-y-1 pl-5">
-                      {task.internshipCvAnalysis.cvImprovementSuggestions.map((item, index) => (
-                        <li key={`${item.qualification}-${index}`}>{item.suggestion}</li>
-                      ))}
-                    </ul>
-                  ) : <p className="mt-1 text-xs text-ink-muted">No suggestions returned.</p>}
-                </section>
-              </div>
-
-              <p className="text-[11px] text-ink-muted">{task.internshipCvAnalysis.providerLabel}</p>
+              {cvJdView && task.internshipCvAnalysis ? (
+                <>
+                  <div className="rounded-xl border border-violet-200 bg-violet-50/60 px-4 py-3">
+                    <div className="flex flex-wrap items-center gap-2">
+                      <Badge tone={cvJdView.suitabilityAssessment.verdict === 'Strong fit' ? 'success' : cvJdView.suitabilityAssessment.verdict === 'Weak fit' ? 'warning' : 'violet'}>
+                        {cvJdView.suitabilityAssessment.verdict}
+                      </Badge>
+                      <span className="text-xs font-semibold text-navy-900">Evidence-based document assessment</span>
+                    </div>
+                    <p className="mt-2 text-sm leading-relaxed text-ink-secondary">{cvJdView.suitabilityAssessment.reasoning}</p>
+                  </div>
+                  <ul className="space-y-2.5">
+                    {cvJdView.requirementComparisons.map((item) => (
+                      <li key={item.qualification} className="rounded-xl border border-border-subtle bg-canvas px-3.5 py-3 text-sm">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <h3 className="font-semibold text-navy-900">{item.qualification}</h3>
+                          <Badge tone={item.status === 'matched' ? 'success' : item.status === 'missing' ? 'warning' : item.status === 'partial' ? 'violet' : 'neutral'}>
+                            {item.status === 'unable_to_verify' ? 'Unable to verify' : item.status.charAt(0).toUpperCase() + item.status.slice(1)}
+                          </Badge>
+                        </div>
+                        <p className="mt-2 text-xs text-ink-muted">Job description: “{item.jobDescriptionEvidence}”</p>
+                        {item.cvEvidence && <p className="mt-1 text-xs text-ink-secondary">CV evidence: “{item.cvEvidence}”</p>}
+                        <p className="mt-1.5 text-xs leading-relaxed text-ink-secondary">{item.explanation}</p>
+                      </li>
+                    ))}
+                  </ul>
+                  {cvJdView.prioritizedRecommendations.length > 0 && (
+                    <section>
+                      <h3 className="text-sm font-semibold text-navy-900">Prioritised application recommendations</h3>
+                      <ol className="mt-2 list-none space-y-2">
+                        {cvJdView.prioritizedRecommendations.map((item, index) => (
+                          <li key={item.qualification} className="flex gap-2.5 rounded-lg border border-border-subtle px-3 py-2.5 text-xs text-ink-secondary">
+                            <span className="font-mono font-semibold text-violet-700">{index + 1}.</span>
+                            <span><span className="font-semibold text-navy-900">{item.qualification}</span> · {item.priority} priority — {item.recommendation}</span>
+                          </li>
+                        ))}
+                      </ol>
+                    </section>
+                  )}
+                  <p className="text-[11px] text-ink-muted">{task.internshipCvAnalysis.providerLabel}</p>
+                </>
+              ) : (
+                <div className="space-y-3">
+                  <p className="text-sm text-ink-secondary">No comparison has been saved for these documents yet.</p>
+                  {cvAttachments.length === 0 && <p className="text-xs text-ink-muted">Attach a CV and assign it the CV / Resume role in the task composer.</p>}
+                  {jobDescriptionAttachments.length === 0 && <p className="text-xs text-ink-muted">Attach or paste a job description and assign it the Job Description role in the task composer.</p>}
+                  {[...cvAttachments, ...jobDescriptionAttachments].filter((item) => !item.extractedText?.trim()).map((item) => (
+                    <p key={item.id} className="text-xs text-danger-ink">{item.name}: {item.extractionStatus === 'failed' ? `Extraction failed. ${item.extractionError ?? 'No text was extracted.'} Return to the task composer to retry or replace this document.` : item.extractionStatus === 'extracted' ? 'Extraction returned no readable text. Reattach it in the task composer after checking that the text is legible.' : 'Readable text is not available yet.'}</p>
+                  ))}
+                  {cvJdComparisonError && <p role="alert" className="text-xs text-danger-ink">{cvJdComparisonError}</p>}
+                  {hasUsableCvJdPair && <Button variant="secondary" size="sm" loading={isComparingCvJd} disabled={isComparingCvJd} onClick={() => void handleCompareCvJd()}>{isComparingCvJd ? 'Comparing documents…' : 'Run CV vs Job Description analysis'}</Button>}
+                </div>
+              )}
             </Card>
           )}
         </div>

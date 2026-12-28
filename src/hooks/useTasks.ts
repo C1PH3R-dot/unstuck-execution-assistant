@@ -1,4 +1,4 @@
-import {useCallback, useEffect, useMemo, useReducer, useState} from 'react';
+import {useCallback, useEffect, useMemo, useReducer, useRef, useState} from 'react';
 import {SAMPLE_ACTIVITY, SAMPLE_DELIVERABLES, SAMPLE_TASKS} from '../data';
 import {
   clearAppState,
@@ -14,6 +14,7 @@ import type {
   Deliverable,
   DeliverableType,
   ExecutionStep,
+  InternshipCvAnalysis,
   RescuePlan,
   RescueSessionRecord,
   Responsibility,
@@ -79,6 +80,8 @@ export interface UpdateTaskPatch {
   category?: TaskCategory;
   deadline?: string | undefined;
   priority?: TaskPriority;
+  appendSteps?: ExecutionStep[];
+  internshipCvAnalysis?: InternshipCvAnalysis;
 }
 
 export interface UpdateDeliverablePatch {
@@ -157,6 +160,7 @@ export function appStateReducer(
 ): TasksAppState {
   switch (action.type) {
     case 'task_created': {
+      if (state.tasks.some((task) => task.id === action.task.id) || state.activityLog.some((entry) => entry.id === action.activityId)) return state;
       const entry = buildActivity(
         action.activityId,
         'task_created',
@@ -173,14 +177,32 @@ export function appStateReducer(
 
     case 'task_updated': {
       const target = state.tasks.find((task) => task.id === action.taskId);
-      if (!target) {
+      if (!target || state.activityLog.some((entry) => entry.id === action.activityId)) {
         return state;
       }
-
       const {patch} = action;
+      const {appendSteps, ...taskPatch} = patch;
+      const existingStepIds = new Set(target.steps.map((step) => step.id));
+      const uniqueNewSteps = appendSteps?.filter((step) => !existingStepIds.has(step.id)) ?? [];
+      const nextSteps = uniqueNewSteps.length && target.status !== ExecutionStatus.Completed
+        ? [...target.steps, ...uniqueNewSteps]
+        : target.steps;
       const nextTask: Responsibility = {
         ...target,
-        ...patch,
+        ...taskPatch,
+        ...(nextSteps !== target.steps && target.status === ExecutionStatus.Completed
+          ? {status: ExecutionStatus.InProgress, completedAt: undefined}
+          : {}),
+        ...(nextSteps !== target.steps && nextSteps.length > 0
+          ? {nextStep: nextSteps.find((step) => !step.completed)?.title ?? 'All actions checked off. Confirm when required work is finished.'}
+          : {}),
+        steps: nextSteps,
+        ...(uniqueNewSteps.length > 0 && target.status !== ExecutionStatus.Completed
+          ? {
+              estimatedMinutes: nextSteps.reduce((total, step) => total + step.estimatedMinutes, 0),
+              progress: computeProgress(nextSteps, target.status),
+            }
+          : {}),
         updatedAt: action.nowIso,
       };
 
@@ -189,7 +211,9 @@ export function appStateReducer(
         (patch.description !== undefined && patch.description !== target.description) ||
         (patch.category !== undefined && patch.category !== target.category) ||
         ('deadline' in patch && patch.deadline !== target.deadline) ||
-        (patch.priority !== undefined && patch.priority !== target.priority);
+        (patch.priority !== undefined && patch.priority !== target.priority) ||
+        (uniqueNewSteps.length > 0 && target.status !== ExecutionStatus.Completed) ||
+        (patch.internshipCvAnalysis !== undefined && patch.internshipCvAnalysis !== target.internshipCvAnalysis);
 
       const needsDeliverableSync = state.deliverables.some(
         (item) =>
@@ -238,7 +262,7 @@ export function appStateReducer(
       }
 
       const target = state.tasks.find((task) => task.id === action.taskId);
-      if (!target || target.status === action.nextStatus) {
+      if (!target || target.status === action.nextStatus || state.activityLog.some((entry) => entry.id === action.activityId)) {
         return state;
       }
 
@@ -279,10 +303,13 @@ export function appStateReducer(
 
     case 'action_step_toggled': {
       const target = state.tasks.find((task) => task.id === action.taskId);
-      if (!target) {
+      if (!target || (target.status === ExecutionStatus.Completed && target.completedAt && !state.activityLog.some((item) => item.kind === 'status_changed' && item.taskId === target.id && item.message.startsWith('Confirmed completion')))) {
         return state;
       }
 
+      // Deduplicate the same dispatched event, but allow later fresh events to
+      // toggle this step in either direction regardless of its history.
+      if (state.activityLog.some((entry) => entry.id === action.activityId)) return state;
       const targetStep = target.steps.find((step) => step.id === action.stepId);
       if (!targetStep) {
         return state;
@@ -295,20 +322,20 @@ export function appStateReducer(
       const nextIncomplete = nextSteps.find((step) => !step.completed);
       // Never auto-complete the parent task; keep status in progress until user confirms.
       const nextStatus =
-        target.status === ExecutionStatus.NotStarted &&
-        nextSteps.some((step) => step.completed)
-          ? ExecutionStatus.InProgress
-          : target.status === ExecutionStatus.Completed && nextIncomplete
+        target.status === ExecutionStatus.Completed && target.completedAt && !state.activityLog.some((item) => item.kind === 'status_changed' && item.taskId === target.id && item.message.startsWith('Confirmed completion'))
+          ? ExecutionStatus.Completed
+          : target.status === ExecutionStatus.NotStarted && nextSteps.some((step) => step.completed)
             ? ExecutionStatus.InProgress
-            : target.status;
+            : target.status === ExecutionStatus.Completed && nextIncomplete
+              ? ExecutionStatus.InProgress
+              : target.status;
 
       const nextTask: Responsibility = {
         ...target,
         steps: nextSteps,
         status: nextStatus,
         progress: computeProgress(nextSteps, nextStatus),
-        completedAt:
-          nextStatus === ExecutionStatus.Completed ? target.completedAt : undefined,
+        completedAt: nextStatus === ExecutionStatus.Completed ? target.completedAt : undefined,
         nextStep: nextIncomplete
           ? nextIncomplete.title
           : 'All actions checked off. Confirm when required work is finished.',
@@ -319,8 +346,8 @@ export function appStateReducer(
         action.activityId,
         nextCompleted ? 'action_completed' : 'action_reopened',
         nextCompleted
-          ? `Completed "${targetStep.title}" on ${target.title}.`
-          : `Reopened "${targetStep.title}" on ${target.title}.`,
+          ? `Completed "${targetStep.title}" on ${target.title} on step ${action.stepId}.`
+          : `Reopened "${targetStep.title}" on ${target.title} on step ${action.stepId}.`,
         action.nowIso,
         {taskId: action.taskId}
       );
@@ -336,7 +363,7 @@ export function appStateReducer(
 
     case 'action_step_added': {
       const target = state.tasks.find((task) => task.id === action.taskId);
-      if (!target) {
+      if (!target || target.steps.some((step) => step.id === action.step.id) || state.activityLog.some((entry) => entry.id === action.activityId)) {
         return state;
       }
 
@@ -373,7 +400,7 @@ export function appStateReducer(
 
     case 'task_deleted': {
       const target = state.tasks.find((task) => task.id === action.taskId);
-      if (!target) {
+      if (!target || state.activityLog.some((entry) => entry.id === action.activityId)) {
         return state;
       }
 
@@ -395,6 +422,11 @@ export function appStateReducer(
     }
 
     case 'deliverable_created': {
+      if (
+        state.activityLog.some((entry) => entry.id === action.activityId) ||
+        state.deliverables.some((item) => item.id === action.deliverable.id) ||
+        (action.deliverable.responsibilityId && !state.tasks.some((task) => task.id === action.deliverable.responsibilityId))
+      ) return state;
       const entry = buildActivity(
         action.activityId,
         'deliverable_created',
@@ -433,10 +465,14 @@ export function appStateReducer(
       if (!externalChanged && !editChanged) {
         return state;
       }
+      if ('content' in patch && !patch.content?.trim()) return state;
 
       const updated: Deliverable = {
         ...target,
         ...patch,
+        taskTitle: target.responsibilityId
+          ? state.tasks.find((task) => task.id === target.responsibilityId)?.title ?? target.taskTitle
+          : target.taskTitle,
         updatedAt: action.nowIso,
       };
 
@@ -474,6 +510,7 @@ export function appStateReducer(
     }
 
     case 'rescue_sprint_completed': {
+      if (state.activityLog.some((entry) => entry.id === action.activityId) || state.deliverables.some((item) => item.id === action.deliverable.id) || state.rescueSessions.some((session) => session.id === action.session.id)) return state;
       let nextTasks = state.tasks;
       let completedStep: ExecutionStep | undefined;
 
@@ -481,9 +518,9 @@ export function appStateReducer(
         const linkedTask = state.tasks.find(
           (task) => task.id === action.linkedTaskId
         );
-        const targetStep = linkedTask?.steps.find(
+        const targetStep = linkedTask?.status !== ExecutionStatus.Completed ? linkedTask?.steps.find(
           (step) => step.id === action.targetStepId && !step.completed
-        );
+        ) : undefined;
 
         if (linkedTask && targetStep) {
           completedStep = targetStep;
@@ -588,6 +625,8 @@ export function useTasks() {
   );
 
   const {tasks, deliverables, rescueSessions, activityLog} = state;
+  const latestTasksRef = useRef(tasks);
+  latestTasksRef.current = tasks;
 
   useEffect(() => {
     saveAppState({
@@ -601,6 +640,7 @@ export function useTasks() {
   const createTask = useCallback(
     async (input: CreateTaskInput): Promise<Responsibility> => {
       const task = await createStructuredTask(input);
+      if (latestTasksRef.current.some((existing) => existing.id === task.id)) return task;
       dispatch({
         type: 'task_created',
         task,
@@ -669,6 +709,8 @@ export function useTasks() {
     ) => {
       const trimmed = title.trim();
       if (!trimmed) return;
+      const task = state.tasks.find((item) => item.id === taskId);
+      if (!task || task.status === ExecutionStatus.Completed) return;
       dispatch({
         type: 'action_step_added',
         taskId,
@@ -683,7 +725,7 @@ export function useTasks() {
         activityId: createId('act'),
       });
     },
-    []
+    [state.tasks]
   );
 
   const deleteTask = useCallback((taskId: string) => {
@@ -697,15 +739,17 @@ export function useTasks() {
 
   const createDeliverableFromTask = useCallback(
     async (taskId: string, type: DeliverableType): Promise<Deliverable | null> => {
-      const task = tasks.find((item) => item.id === taskId);
+      const task = latestTasksRef.current.find((item) => item.id === taskId);
       if (!task) return null;
 
       const draft = await generateDeliverableDraft(task, type);
+      const latestTask = latestTasksRef.current.find((item) => item.id === taskId);
+      if (!latestTask) return null;
       const nowIso = new Date().toISOString();
       const record: Deliverable = {
         id: createId('del'),
-        responsibilityId: task.id,
-        taskTitle: task.title,
+        responsibilityId: latestTask.id,
+        taskTitle: latestTask.title,
         title: draft.title,
         type: draft.type,
         content: draft.content,
@@ -719,13 +763,13 @@ export function useTasks() {
       dispatch({
         type: 'deliverable_created',
         deliverable: record,
-        taskTitle: task.title,
+        taskTitle: latestTask.title,
         nowIso,
         activityId: createId('act'),
       });
       return record;
     },
-    [tasks]
+    []
   );
 
   const updateDeliverable = useCallback(

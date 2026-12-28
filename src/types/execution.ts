@@ -92,6 +92,35 @@ export interface UnclearInternshipQualification {
   reason: string;
 }
 
+export interface PartialInternshipQualification {
+  qualification: string;
+  cvEvidence: string;
+  reason: string;
+}
+
+export type CvJdRequirementStatus = 'matched' | 'partial' | 'missing' | 'unable_to_verify';
+
+export interface CvJdRequirementComparison {
+  qualification: string;
+  jobDescriptionEvidence: string;
+  status: CvJdRequirementStatus;
+  cvEvidence?: string;
+  explanation: string;
+}
+
+export interface CvJdSuitabilityAssessment {
+  verdict: 'Strong fit' | 'Partial fit' | 'Weak fit';
+  reasoning: string;
+}
+
+export interface PrioritizedCvRecommendation {
+  qualification: string;
+  status: Exclude<CvJdRequirementStatus, 'matched'>;
+  priority: 'high' | 'medium';
+  cvEvidence?: string;
+  recommendation: string;
+}
+
 export interface CvImprovementSuggestion {
   qualification: string;
   suggestion: string;
@@ -102,7 +131,11 @@ export interface InternshipCvAnalysis {
   matchedQualifications: MatchedInternshipQualification[];
   missingQualifications: string[];
   unclearQualifications: UnclearInternshipQualification[];
+  partialQualifications?: PartialInternshipQualification[];
   cvImprovementSuggestions: CvImprovementSuggestion[];
+  requirementComparisons?: CvJdRequirementComparison[];
+  suitabilityAssessment?: CvJdSuitabilityAssessment;
+  prioritizedRecommendations?: PrioritizedCvRecommendation[];
   analyzedAt: string;
   providerLabel: string;
 }

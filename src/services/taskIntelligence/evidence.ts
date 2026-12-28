@@ -154,6 +154,66 @@ const POSITIVE_ASSERTION_TERMS = new Set([
   'write',
 ]);
 
+// Explicit skill-level/experience descriptors used in CV competency lines.
+// These are not action verbs; they mark that the CV directly states a level or
+// level-like qualifier for the requirement.
+const LEVEL_DESCRIPTOR_TERMS = new Set([
+  'advanced',
+  'basic',
+  'beginner',
+  'intermediate',
+  'proficient',
+  'expert',
+  'familiar',
+  'strong',
+  'solid',
+  'working',
+  'foundational',
+  'conceptual',
+  'understand',
+  'understanding',
+  'hands-on',
+  'hands',
+  'practice',
+  'workflow',
+  'workflows',
+  'debugging',
+  'layout',
+  'responsive',
+]);
+
+const ABSENCE_DESCRIPTOR_TERMS = new Set([
+  'none',
+  'no',
+  'not',
+  'never',
+  'without',
+  'lack',
+  'lacks',
+  'lacking',
+  'lacked',
+  'absent',
+  'unfamiliar',
+  'unfamiliarity',
+  'untrained',
+  'unevaluated',
+  'unproven',
+  'no-experience',
+  'no-practical',
+  'no-experience-yet',
+]);
+
+const UNCERTAIN_LOW_EVIDENCE_TERMS = new Set([
+  'interest',
+  'interested',
+  'interested-in',
+  'curious',
+  'learning',
+  'learning-to',
+  'aim',
+  'aspiring',
+]);
+
 const TERM_NORMALIZATIONS = new Map<string, string>([
   ['led', 'lead'],
   ['aspired', 'aspire'],
@@ -220,6 +280,14 @@ const TERM_EQUIVALENTS = new Map<string, ReadonlySet<string>>([
       'direct',
     ]),
   ],
+  [
+    'collaboration',
+    new Set(['collaboration', 'collaborative', 'collaborations', 'collaborate', 'collaborate']),
+  ],
+  [
+    'debug',
+    new Set(['debug', 'debugs', 'debugging']),
+  ],
 ]);
 
 const ANAPHORIC_TERMS = new Set([
@@ -272,6 +340,14 @@ interface EvidenceClause {
   hasAnaphoricReference: boolean;
   hasUncertainty: boolean;
   hasPositiveAssertion: boolean;
+  // Direct, explicit skill-level/experience statements such as "HTML5/CSS3:
+  // Intermediate" — not an action verb, but a direct claim about the requirement.
+  hasLevelStatement: boolean;
+  // An explicit statement that the requirement is not evidenced in the CV
+  // (e.g. "TypeScript: No practical experience").
+  hasAbsenceStatement: boolean;
+  // A non-demonstrated interest/aspiration (e.g. "interested in collaborative development").
+  hasAspiration: boolean;
 }
 
 function normalizeEvidenceTerm(term: string): string {
@@ -331,28 +407,51 @@ function splitEvidenceClauses(value: string): string[] {
   const contrastPattern =
     /\brather than\b|\b(?:but|however|although|though|instead|yet|and)\b/gi;
 
-  for (const sentence of value.split(/(?<=[,.!?;])\s*|\n+/)) {
+  // Split only outside parenthesised groups so a comma inside one does not
+  // split a requirement-level statement such as "HTML5/CSS3: Intermediate (layout,
+  // responsive design basics)" into a dangling clause.
+  const protectedSentences: string[] = [];
+  let depth = 0;
+  let sentenceStart = 0;
+  for (let index = 0; index < value.length; index += 1) {
+    const char = value[index];
+    if (char === '(') depth += 1;
+    if (char === ')') depth = Math.max(0, depth - 1);
+    if (depth === 0 && /[,.!?;]/.test(char) && /[\s]/.test(value[index + 1] ?? '')) {
+      protectedSentences.push(value.slice(sentenceStart, index + 1));
+      sentenceStart = index + 1;
+    }
+    if (depth === 0 && char === '\n') {
+      protectedSentences.push(value.slice(sentenceStart, index + 1));
+      sentenceStart = index + 1;
+    }
+  }
+  if (sentenceStart < value.length) {
+    protectedSentences.push(value.slice(sentenceStart));
+  }
+
+  for (const rawSentence of protectedSentences.map((raw) => raw.trim()).filter(Boolean)) {
     let start = 0;
-    for (const match of sentence.matchAll(contrastPattern)) {
+    for (const match of rawSentence.matchAll(contrastPattern)) {
       const contrast = match[0].toLowerCase();
       const contrastStart = match.index ?? 0;
-      const afterContrast = sentence.slice(contrastStart + match[0].length);
+      const afterContrast = rawSentence.slice(contrastStart + match[0].length);
       const nextWord = tokenize(afterContrast)[0];
       if (
         (contrast === 'and' &&
           !(nextWord && CLAUSE_START_TERMS.has(nextWord))) ||
         (contrast === 'yet' &&
-          /\bnot\s*$/i.test(sentence.slice(start, contrastStart))) ||
+          /\bnot\s*$/i.test(rawSentence.slice(start, contrastStart))) ||
         (contrast === 'but' &&
-          /\bnot only\b/i.test(sentence.slice(0, contrastStart)) &&
+          /\bnot only\b/i.test(rawSentence.slice(0, contrastStart)) &&
           /^\s*also\b/i.test(afterContrast))
       ) {
         continue;
       }
-      clauses.push(sentence.slice(start, contrastStart));
+      clauses.push(rawSentence.slice(start, contrastStart));
       start = contrastStart + match[0].length;
     }
-    clauses.push(sentence.slice(start));
+    clauses.push(rawSentence.slice(start));
   }
 
   return clauses.map((clause) => clause.trim()).filter(Boolean);
@@ -396,6 +495,9 @@ function hasUncertainty(tokens: string[]): boolean {
 
 function getClauseInfo(text: string): EvidenceClause {
   const tokens = tokenize(text);
+  const hasLevelStatement = tokens.some((term) => LEVEL_DESCRIPTOR_TERMS.has(term));
+  const hasAspiration = tokens.some((term) => UNCERTAIN_LOW_EVIDENCE_TERMS.has(term));
+  const hasAbsenceStatement = tokens.some((term) => ABSENCE_DESCRIPTOR_TERMS.has(term));
   return {
     text,
     terms: new Set(getEvidenceTerms(text)),
@@ -408,6 +510,9 @@ function getClauseInfo(text: string): EvidenceClause {
     hasPositiveAssertion: tokens.some((term) =>
       POSITIVE_ASSERTION_TERMS.has(term)
     ),
+    hasLevelStatement,
+    hasAbsenceStatement,
+    hasAspiration,
   };
 }
 
@@ -459,6 +564,19 @@ export function classifyQualificationEvidence(
           coversRequiredTerms(requiredTerms, neighbor.terms)
         ));
 
+    // An aspiration statement ("interested in ... not proven") is not
+    // demonstrated experience. Route it to partial/unclear regardless of any
+    // negation inside the clause.
+    if (
+      coversQualification &&
+      clause.hasAspiration &&
+      !clause.hasPositiveAssertion &&
+      !clause.hasLevelStatement
+    ) {
+      hasRelevantUncertainty = true;
+      continue;
+    }
+
     if (clause.hasNegation && isQualificationRelated) {
       return 'contradicted';
     }
@@ -468,11 +586,32 @@ export function classifyQualificationEvidence(
 
     if (
       coversQualification &&
-      clause.hasPositiveAssertion &&
+      (clause.hasPositiveAssertion || clause.hasLevelStatement) &&
       !clause.hasNegation &&
-      !clause.hasUncertainty
+      !clause.hasUncertainty &&
+      !clause.hasAbsenceStatement &&
+      !clause.hasAspiration
     ) {
       hasSupportedEvidence = true;
+    }
+    // A clause that explicitly states the requirement is absent or not yet
+    // demonstrated (e.g. "TypeScript: No practical experience") is not
+    // supporting evidence and must never be promoted to a match.
+    if (
+      coversQualification &&
+      clause.hasAbsenceStatement
+    ) {
+      return 'contradicted';
+    }
+    // A clause that states interest/aspiration without demonstrated experience
+    // is not demonstrated experience. Keep it partial — never promote it.
+    if (
+      coversQualification &&
+      clause.hasAspiration &&
+      !clause.hasPositiveAssertion &&
+      !clause.hasLevelStatement
+    ) {
+      hasRelevantUncertainty = true;
     }
   }
 
@@ -504,4 +643,99 @@ export function findQualificationEvidence(
     (clause) =>
       classifyQualificationEvidence(qualification, clause) === 'supported'
   );
+}
+
+// Explicit limit/qualifier phrases that reduce a level statement to a partial
+// match rather than a full match (e.g. "limited hands-on practice").
+// Excludes level descriptors like "basic", "beginner" or "intermediate" —
+// those are direct, level-stated evidence and must not degrade to partial.
+const PARTIAL_LIMIT_TERMS = new Set([
+  'limited',
+  'minimal',
+  'conceptual',
+  'some',
+  'few',
+  'little',
+  'unproven',
+  'unproven-experience',
+  'not-yet',
+  'not-yet-experienced',
+  'not-yet-experienced-in',
+  'limited-hands-on',
+  'limited-practice',
+  'partial',
+  'restricted',
+  'superficial',
+  'theoretical',
+]);
+
+function hasPartialLimit(clause: EvidenceClause): boolean {
+  return [...clause.terms].some((term) => PARTIAL_LIMIT_TERMS.has(term));
+}
+
+function findLineContaining(qualification: string, cvText: string): string | undefined {
+  const lines = cvText.split(/\r?\n/).map((line) => line.trim()).filter(Boolean);
+  return lines.find((line) => coversRequiredTerms(getEvidenceTerms(qualification), new Set(getEvidenceTerms(line))));
+}
+
+/**
+ * Returns the first line that describes a requirement with explicit partial
+ * evidence (a level/descriptor statement with limit or qualifier terms, e.g.
+ * "REST APIs: Conceptual understanding, limited hands-on practice"). Never
+ * returns a clause that states absence or aspiration.
+ */
+export function findPartialQualificationEvidence(
+  qualification: string,
+  cvText: string
+): string | undefined {
+  const line = findLineContaining(qualification, cvText);
+  if (!line) return undefined;
+  const info = getClauseInfo(line);
+  if (info.hasAbsenceStatement || info.hasAspiration) return undefined;
+  const isLevelOrAssertion = info.hasPositiveAssertion || info.hasLevelStatement;
+  if (!isLevelOrAssertion) return undefined;
+  if (info.hasNegation) return undefined;
+  return hasPartialLimit(info) ? line : undefined;
+}
+
+/**
+ * Returns the first line stating that a requirement is absent or not yet
+ * demonstrated (e.g. "TypeScript: No practical experience").
+ */
+export function findAbsenceEvidence(
+  qualification: string,
+  cvText: string
+): string | undefined {
+  const line = findLineContaining(qualification, cvText);
+  if (!line) return undefined;
+  const info = getClauseInfo(line);
+  if (!info.hasAbsenceStatement) return undefined;
+  // An interest/aspiration statement is not an absence claim — route it to
+  // findAspirationEvidence instead.
+  if (info.hasAspiration && !info.hasLevelStatement) return undefined;
+  return line;
+}
+
+/**
+ * Returns the first line stating interest/aspiration without demonstrated
+ * experience (e.g. "Collaboration: Interested in collaborative development...").
+ */
+export function findAspirationEvidence(
+  qualification: string,
+  cvText: string
+): string | undefined {
+  const line = findLineContaining(qualification, cvText);
+  if (!line) return undefined;
+  const info = getClauseInfo(line);
+  if (!info.hasAspiration) return undefined;
+  // A level statement proves demonstrated experience — not an aspiration.
+  // Aspiration is signalled by the interest/aspiration term itself; generic
+  // verbs in the clause (e.g. "experience") must not disqualify it.
+  if (info.hasLevelStatement) return undefined;
+  // An "interested in... not yet proven" statement is an aspiration, not an
+  // absence claim. Allow a negation that refers to demonstrated experience.
+  if (info.hasAbsenceStatement && !/\b(not|never|no|without)\s*(proven|demonstrated|experienced|shown)/.test(line.toLowerCase())) {
+    return undefined;
+  }
+  return line;
 }

@@ -102,6 +102,7 @@ function SidebarContent({
             return (
               <Link
                 key={route.path}
+                data-tour={route.path === '/deliverables' ? 'deliverables-navigation' : undefined}
                 to={route.path}
                 onNavigate={handleSelect}
                 aria-current={active ? 'page' : undefined}

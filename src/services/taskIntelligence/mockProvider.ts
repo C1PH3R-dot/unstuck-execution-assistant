@@ -18,7 +18,11 @@ import type {
 import {
   classifyQualificationEvidence,
   findQualificationEvidence,
+  findPartialQualificationEvidence,
+  findAbsenceEvidence,
+  findAspirationEvidence,
 } from './evidence';
+import {buildCvJdComparisonView} from './cvJdComparison';
 
 const PROVIDER_NOTE = 'Simulated locally · Replaceable with Sarvam 105B';
 
@@ -37,7 +41,7 @@ function getMockRequirements(jobDescription: string): string[] {
     /(?:^|\n)\s*(?:requirements?|qualifications?)\s*:\s*([^\n]+)/i
   );
   if (!requirementsLine?.[1]) return [];
-  return [...new Set(requirementsLine[1].split(';').map((item) => item.trim()).filter(Boolean))];
+  return [...new Set(requirementsLine[1].split(/[;,]|\s*,\s*(?=(?:and\s+)?(?:experience|proficiency|ability|knowledge|skills?|familiarity|understanding|degree|currently|must|required))/i).map((item) => item.trim().replace(/^(?:and|or)\s+/i, '')).filter(Boolean))];
 }
 
 function getMockDocumentTexts(attachments: TaskAttachment[]): {
@@ -879,48 +883,110 @@ export const mockTaskIntelligenceProvider: TaskIntelligenceProvider = {
     const matchedQualifications: InternshipCvAnalysis['matchedQualifications'] = [];
     const missingQualifications: string[] = [];
     const unclearQualifications: InternshipCvAnalysis['unclearQualifications'] = [];
+    const partialQualifications: InternshipCvAnalysis['partialQualifications'] = [];
     const cvImprovementSuggestions: InternshipCvAnalysis['cvImprovementSuggestions'] = [];
 
     for (const {qualification} of requiredQualifications) {
+      const absenceEvidence = findAbsenceEvidence(qualification, cvText);
+      if (absenceEvidence) {
+        unclearQualifications.push({
+          qualification,
+          reason: 'The CV explicitly states this is not demonstrated experience. Do not claim it.',
+        });
+        cvImprovementSuggestions.push({
+          qualification,
+          suggestion: 'Do not claim this requirement; the CV explicitly states it is not demonstrated.',
+        });
+        continue;
+      }
+
+      const aspirationEvidence = findAspirationEvidence(qualification, cvText);
+      if (aspirationEvidence) {
+        partialQualifications.push({
+          qualification,
+          cvEvidence: aspirationEvidence,
+          reason: 'The CV states an interest in this, but no demonstrated experience. Interest is not evidence of experience.',
+        });
+        cvImprovementSuggestions.push({
+          qualification,
+          suggestion: 'Only claim this after you have demonstrated experience; interest alone is not evidence.',
+        });
+        continue;
+      }
+
       const classification = classifyQualificationEvidence(
         qualification,
         cvText
       );
       const cvEvidence = findQualificationEvidence(qualification, cvText);
+      const partialEvidence = findPartialQualificationEvidence(qualification, cvText);
       if (classification === 'supported' && cvEvidence) {
-        matchedQualifications.push({qualification, cvEvidence});
-      } else if (classification !== 'missing') {
+        // A clause whose terms carry limit/qualifier phrases (e.g. "limited
+        // hands-on practice") is partial even when it classifies as supported.
+        if (partialEvidence) {
+          partialQualifications.push({
+            qualification,
+            cvEvidence: partialEvidence,
+            reason: 'The CV shows only limited or qualified evidence for this requirement.',
+          });
+          cvImprovementSuggestions.push({
+            qualification,
+            suggestion: 'Clarify what you have demonstrated for this requirement.',
+          });
+        } else {
+          matchedQualifications.push({qualification, cvEvidence});
+        }
+      } else if (classification === 'contradicted') {
         unclearQualifications.push({
           qualification,
-          reason:
-            classification === 'contradicted'
-              ? 'The CV contains evidence that contradicts this qualification.'
-              : 'The CV contains partial or ambiguous evidence that needs clarification.',
+          reason: 'The CV contains evidence that contradicts this qualification.',
         });
         cvImprovementSuggestions.push({
           qualification,
-          suggestion:
-            'If you have more detail, clarify it with a specific, truthful example.',
+          suggestion: 'Do not claim this requirement; the CV contains contradictory evidence.',
         });
+      } else if (classification !== 'missing') {
+        const partialEvidence = findPartialQualificationEvidence(qualification, cvText);
+        if (partialEvidence) {
+          partialQualifications.push({
+            qualification,
+            cvEvidence: partialEvidence,
+            reason: 'The CV shows only partial or qualified evidence for this requirement.',
+          });
+          cvImprovementSuggestions.push({
+            qualification,
+            suggestion: 'Strengthen the evidence with specific, truthful details only if accurate.',
+          });
+        } else {
+          unclearQualifications.push({
+            qualification,
+            reason: 'The CV contains partial or ambiguous evidence that needs clarification.',
+          });
+          cvImprovementSuggestions.push({
+            qualification,
+            suggestion: 'If you have more detail, clarify it with a specific, truthful example.',
+          });
+        }
       } else {
         missingQualifications.push(qualification);
         cvImprovementSuggestions.push({
           qualification,
-          suggestion:
-            'If accurate, add a specific, truthful example related to this requirement.',
+          suggestion: 'If accurate, add a specific, truthful example related to this requirement.',
         });
       }
     }
 
-    return {
+    const comparison = {
       requiredQualifications,
       matchedQualifications,
       missingQualifications,
       unclearQualifications,
+      partialQualifications,
       cvImprovementSuggestions,
       analyzedAt: new Date().toISOString(),
       providerLabel: 'Local deterministic mock',
     };
+    return {...comparison, ...buildCvJdComparisonView(comparison)};
   },
 
   async generateRescuePlan(input: RescueRequestInput): Promise<RescuePlan> {

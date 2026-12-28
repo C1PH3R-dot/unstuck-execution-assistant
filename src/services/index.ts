@@ -6,3 +6,4 @@ export * from './taskIntelligence';
 export * from './multilingual';
 export * from './prismDecisions';
 export * from './workflowLanguage';
+export * from './productTour';
