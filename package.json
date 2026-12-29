@@ -8,7 +8,7 @@
     "build": "vite build",
     "start": "NODE_ENV=production tsx server.ts",
     "preview": "vite preview",
-    "test": "tsx --test server/services/taskIntelligenceService.test.ts",
+    "test": "tsx --test server/services/taskIntelligenceService.test.ts src/services/taskIntelligence/deadline.test.ts src/hooks/useTasks.reopen.test.ts src/services/stateSync.test.ts src/hooks/useTasks.sync.test.ts",
     "clean": "rm -rf dist server.js",
     "lint": "tsc --noEmit"
   },

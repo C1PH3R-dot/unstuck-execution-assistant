@@ -15,18 +15,61 @@ import type {
   DeliverableType,
   ExecutionStep,
   InternshipCvAnalysis,
+  PersistedAppState,
   RescuePlan,
   RescueSessionRecord,
   Responsibility,
   TaskCategory,
   TaskPriority,
+  Tombstone,
 } from '../types';
+import {
+  entityVersion,
+  mergeSyncedStates,
+  mergeTombstones,
+  parseAppState,
+  serializeSyncedState,
+  type SyncedState,
+} from '../services/stateSync';
+import {STATE_STORAGE_KEY} from '../services/storage';
 
 function createId(prefix: string): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
     return `${prefix}-${crypto.randomUUID().slice(0, 8)}`;
   }
   return `${prefix}-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function createWriterId(): string {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return `tab-${crypto.randomUUID()}`;
+  }
+  return `tab-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 10)}`;
+}
+
+/** Stamps a changed entity with the next version and the writer that made the change. */
+function stamp<T extends {version?: number; writerId?: string}>(
+  previous: {version?: number},
+  next: T,
+  writerId: string
+): T {
+  return {...next, version: entityVersion(previous) + 1, writerId};
+}
+
+/** Ensures a newly created entity has initial version metadata without double-bumping already-stamped entities. */
+function ensureInitialStamp<T extends {version?: number; writerId?: string}>(
+  entity: T,
+  writerId: string
+): T {
+  const version = entityVersion(entity);
+  if (version >= 1 && entity.writerId) {
+    return entity;
+  }
+  return {
+    ...entity,
+    version: version >= 1 ? version : 1,
+    writerId: entity.writerId || writerId,
+  };
 }
 
 function computeProgress(steps: readonly ExecutionStep[], currentStatus: ExecutionStatus): number {
@@ -72,6 +115,10 @@ export interface TasksAppState {
   deliverables: Deliverable[];
   rescueSessions: RescueSessionRecord[];
   activityLog: ActivityEntry[];
+  taskTombstones?: Tombstone[];
+  deliverableTombstones?: Tombstone[];
+  /** This tab's stable identity, stamped on every entity it changes. */
+  writerId?: string;
 }
 
 export interface UpdateTaskPatch {
@@ -122,7 +169,11 @@ export type TasksAppAction =
       nowIso: string;
       activityId: string;
     }
-  | {type: 'task_deleted'; taskId: string; nowIso: string; activityId: string}
+  | {
+      type: 'state_hydrated';
+      incoming: PersistedAppState;
+    }
+  | {type: 'task_deleted'; taskId: string; nowIso: string; activityId: string; writerId: string}
   | {
       type: 'deliverable_created';
       deliverable: Deliverable;
@@ -161,16 +212,17 @@ export function appStateReducer(
   switch (action.type) {
     case 'task_created': {
       if (state.tasks.some((task) => task.id === action.task.id) || state.activityLog.some((entry) => entry.id === action.activityId)) return state;
+      const stampedTask = ensureInitialStamp(action.task, state.writerId ?? '');
       const entry = buildActivity(
         action.activityId,
         'task_created',
-        `Created and analyzed "${action.task.title}" (${action.task.category}).`,
+        `Created and analyzed "${stampedTask.title}" (${stampedTask.category}).`,
         action.nowIso,
-        {taskId: action.task.id}
+        {taskId: stampedTask.id}
       );
       return {
         ...state,
-        tasks: [action.task, ...state.tasks],
+        tasks: [stampedTask, ...state.tasks],
         activityLog: prependActivity(state.activityLog, entry),
       };
     }
@@ -187,7 +239,7 @@ export function appStateReducer(
       const nextSteps = uniqueNewSteps.length && target.status !== ExecutionStatus.Completed
         ? [...target.steps, ...uniqueNewSteps]
         : target.steps;
-      const nextTask: Responsibility = {
+      const nextTask: Responsibility = stamp(target, {
         ...target,
         ...taskPatch,
         ...(nextSteps !== target.steps && target.status === ExecutionStatus.Completed
@@ -204,7 +256,7 @@ export function appStateReducer(
             }
           : {}),
         updatedAt: action.nowIso,
-      };
+      }, state.writerId ?? '');
 
       const taskChanged =
         (patch.title !== undefined && patch.title !== target.title) ||
@@ -231,8 +283,12 @@ export function appStateReducer(
 
       const nextDeliverables = needsDeliverableSync
         ? state.deliverables.map((item) =>
-            item.responsibilityId === action.taskId
-              ? {...item, taskTitle: nextTask.title}
+            item.responsibilityId === action.taskId && item.taskTitle !== nextTask.title
+              ? stamp(
+                  item,
+                  {...item, taskTitle: nextTask.title, updatedAt: action.nowIso},
+                  state.writerId ?? ''
+                )
               : item
           )
         : state.deliverables;
@@ -271,7 +327,7 @@ export function appStateReducer(
           ? 100
           : computeProgress(target.steps, action.nextStatus);
 
-      const nextTask: Responsibility = {
+      const nextTask: Responsibility = stamp(target, {
         ...target,
         status: action.nextStatus,
         progress: nextProgress,
@@ -280,7 +336,7 @@ export function appStateReducer(
             ? action.nowIso
             : undefined,
         updatedAt: action.nowIso,
-      };
+      }, state.writerId ?? '');
 
       const entry = buildActivity(
         action.activityId,
@@ -303,7 +359,11 @@ export function appStateReducer(
 
     case 'action_step_toggled': {
       const target = state.tasks.find((task) => task.id === action.taskId);
-      if (!target || (target.status === ExecutionStatus.Completed && target.completedAt && !state.activityLog.some((item) => item.kind === 'status_changed' && item.taskId === target.id && item.message.startsWith('Confirmed completion')))) {
+      // Confirmation is the task's own Completed status (stable state, never activity-log text).
+      // completedAt is only a timestamp and may be absent on records saved by older builds,
+      // so it must not gate reopening.
+      const isConfirmedComplete = target?.status === ExecutionStatus.Completed;
+      if (!target) {
         return state;
       }
 
@@ -317,20 +377,22 @@ export function appStateReducer(
 
       const nextCompleted = !targetStep.completed;
       const nextSteps = target.steps.map((step) =>
-        step.id === action.stepId ? {...step, completed: nextCompleted} : step
+        step.id === action.stepId
+          ? {...step, completed: nextCompleted, completedAt: nextCompleted ? action.nowIso : undefined}
+          : step
       );
       const nextIncomplete = nextSteps.find((step) => !step.completed);
       // Never auto-complete the parent task; keep status in progress until user confirms.
       const nextStatus =
-        target.status === ExecutionStatus.Completed && target.completedAt && !state.activityLog.some((item) => item.kind === 'status_changed' && item.taskId === target.id && item.message.startsWith('Confirmed completion'))
+        isConfirmedComplete && !nextIncomplete
           ? ExecutionStatus.Completed
           : target.status === ExecutionStatus.NotStarted && nextSteps.some((step) => step.completed)
             ? ExecutionStatus.InProgress
-            : target.status === ExecutionStatus.Completed && nextIncomplete
+            : isConfirmedComplete && nextIncomplete
               ? ExecutionStatus.InProgress
               : target.status;
 
-      const nextTask: Responsibility = {
+      const nextTask: Responsibility = stamp(target, {
         ...target,
         steps: nextSteps,
         status: nextStatus,
@@ -340,7 +402,7 @@ export function appStateReducer(
           ? nextIncomplete.title
           : 'All actions checked off. Confirm when required work is finished.',
         updatedAt: action.nowIso,
-      };
+      }, state.writerId ?? '');
 
       const entry = buildActivity(
         action.activityId,
@@ -373,13 +435,13 @@ export function appStateReducer(
           ? ExecutionStatus.InProgress
           : target.status;
 
-      const nextTask: Responsibility = {
+      const nextTask: Responsibility = stamp(target, {
         ...target,
         steps: nextSteps,
         status: nextStatus,
         progress: computeProgress(nextSteps, nextStatus),
         updatedAt: action.nowIso,
-      };
+      }, state.writerId ?? '');
 
       const entry = buildActivity(
         action.activityId,
@@ -411,11 +473,28 @@ export function appStateReducer(
         action.nowIso
       );
 
+      const removedDeliverables = state.deliverables.filter(
+        (item) => item.responsibilityId === action.taskId
+      );
+      const tombstoneWriterId = action.writerId || state.writerId || '';
+      const tombstoneVersion = entityVersion(target) + 1;
       return {
         ...state,
         tasks: state.tasks.filter((task) => task.id !== action.taskId),
         deliverables: state.deliverables.filter(
           (item) => item.responsibilityId !== action.taskId
+        ),
+        taskTombstones: mergeTombstones(state.taskTombstones ?? [], [
+          {id: target.id, version: tombstoneVersion, writerId: tombstoneWriterId, deletedAt: action.nowIso},
+        ]),
+        deliverableTombstones: mergeTombstones(
+          state.deliverableTombstones ?? [],
+          removedDeliverables.map((item) => ({
+            id: item.id,
+            version: entityVersion(item) + 1,
+            writerId: tombstoneWriterId,
+            deletedAt: action.nowIso,
+          }))
         ),
         activityLog: prependActivity(state.activityLog, entry),
       };
@@ -427,20 +506,21 @@ export function appStateReducer(
         state.deliverables.some((item) => item.id === action.deliverable.id) ||
         (action.deliverable.responsibilityId && !state.tasks.some((task) => task.id === action.deliverable.responsibilityId))
       ) return state;
+      const stampedDeliverable = ensureInitialStamp(action.deliverable, state.writerId ?? '');
       const entry = buildActivity(
         action.activityId,
         'deliverable_created',
-        `Generated draft "${action.deliverable.title}" for ${action.taskTitle}.`,
+        `Generated draft "${stampedDeliverable.title}" for ${action.taskTitle}.`,
         action.nowIso,
         {
-          taskId: action.deliverable.responsibilityId ?? undefined,
-          deliverableId: action.deliverable.id,
+          taskId: stampedDeliverable.responsibilityId ?? undefined,
+          deliverableId: stampedDeliverable.id,
         }
       );
 
       return {
         ...state,
-        deliverables: [action.deliverable, ...state.deliverables],
+        deliverables: [stampedDeliverable, ...state.deliverables],
         activityLog: prependActivity(state.activityLog, entry),
       };
     }
@@ -449,7 +529,7 @@ export function appStateReducer(
       const target = state.deliverables.find(
         (item) => item.id === action.deliverableId
       );
-      if (!target) {
+      if (!target || state.activityLog.some((entry) => entry.id === action.activityId)) {
         return state;
       }
 
@@ -467,14 +547,14 @@ export function appStateReducer(
       }
       if ('content' in patch && !patch.content?.trim()) return state;
 
-      const updated: Deliverable = {
+      const updated: Deliverable = stamp(target, {
         ...target,
         ...patch,
         taskTitle: target.responsibilityId
           ? state.tasks.find((task) => task.id === target.responsibilityId)?.title ?? target.taskTitle
           : target.taskTitle,
         updatedAt: action.nowIso,
-      };
+      }, state.writerId ?? '');
 
       const entry = externalChanged
         ? buildActivity(
@@ -533,7 +613,7 @@ export function appStateReducer(
               : ExecutionStatus.InProgress;
           const nextIncomplete = updatedSteps.find((s) => !s.completed);
 
-          const updatedTask: Responsibility = {
+          const updatedTask: Responsibility = stamp(linkedTask, {
             ...linkedTask,
             steps: updatedSteps,
             status: nextStatus,
@@ -542,7 +622,7 @@ export function appStateReducer(
               ? nextIncomplete.title
               : 'All actions checked off. Confirm when required work is finished.',
             updatedAt: action.nowIso,
-          };
+          }, state.writerId ?? '');
 
           nextTasks = state.tasks.map((task) =>
             task.id === linkedTask.id ? updatedTask : task
@@ -568,28 +648,69 @@ export function appStateReducer(
         }
       );
 
+      const stampedDeliverable = ensureInitialStamp(action.deliverable, state.writerId ?? '');
+
       return {
         ...state,
         tasks: nextTasks,
-        deliverables: [action.deliverable, ...state.deliverables],
+        deliverables: [stampedDeliverable, ...state.deliverables],
         rescueSessions: [nextSession, ...state.rescueSessions].slice(0, 40),
         activityLog: prependActivity(state.activityLog, entry),
       };
     }
 
     case 'reset_all': {
+      // Deletion history and tab writer identity are never discarded, so a stale tab
+      // cannot reintroduce removed records and subsequent mutations stay stamped.
+      // Filter seeded sample records against existing tombstones so deleted sample items
+      // never reappear locally or persist live alongside their own tombstones.
+      const taskTombstones = state.taskTombstones ?? [];
+      const deliverableTombstones = state.deliverableTombstones ?? [];
+      const taskTombstoneIds = new Set(taskTombstones.map((item) => item.id));
+      const deliverableTombstoneIds = new Set(deliverableTombstones.map((item) => item.id));
       return {
-        tasks: [...SAMPLE_TASKS],
-        deliverables: [...SAMPLE_DELIVERABLES],
+        tasks: SAMPLE_TASKS.filter((task) => !taskTombstoneIds.has(task.id)),
+        deliverables: SAMPLE_DELIVERABLES.filter(
+          (item) =>
+            !deliverableTombstoneIds.has(item.id) &&
+            (!item.responsibilityId || !taskTombstoneIds.has(item.responsibilityId))
+        ),
         rescueSessions: [],
         activityLog: [...SAMPLE_ACTIVITY],
+        taskTombstones,
+        deliverableTombstones,
+        writerId: state.writerId,
       };
+    }
+
+    case 'state_hydrated': {
+      const merged = mergeSyncedStates(
+        {
+          tasks: state.tasks,
+          deliverables: state.deliverables,
+          rescueSessions: state.rescueSessions,
+          activityLog: state.activityLog,
+          taskTombstones: state.taskTombstones ?? [],
+          deliverableTombstones: state.deliverableTombstones ?? [],
+        },
+        {
+          tasks: action.incoming.tasks,
+          deliverables: action.incoming.deliverables,
+          rescueSessions: action.incoming.rescueSessions,
+          activityLog: action.incoming.activityLog,
+          taskTombstones: action.incoming.taskTombstones ?? [],
+          deliverableTombstones: action.incoming.deliverableTombstones ?? [],
+        }
+      );
+      return {...state, ...merged};
     }
   }
 }
 
 interface InitialSnapshot extends TasksAppState {
   recoveredFromCorruption: boolean;
+  /** True when valid saved state existed at startup. False means sample data is being seeded. */
+  hadStoredState: boolean;
 }
 
 function getInitialSnapshot(): InitialSnapshot {
@@ -600,7 +721,10 @@ function getInitialSnapshot(): InitialSnapshot {
       deliverables: state.deliverables,
       rescueSessions: state.rescueSessions,
       activityLog: state.activityLog,
+      taskTombstones: state.taskTombstones ?? [],
+      deliverableTombstones: state.deliverableTombstones ?? [],
       recoveredFromCorruption,
+      hadStoredState: true,
     };
   }
   return {
@@ -608,34 +732,98 @@ function getInitialSnapshot(): InitialSnapshot {
     deliverables: [...SAMPLE_DELIVERABLES],
     rescueSessions: [],
     activityLog: [...SAMPLE_ACTIVITY],
+    taskTombstones: [],
+    deliverableTombstones: [],
     recoveredFromCorruption,
+    hadStoredState: false,
   };
 }
 
 export function useTasks() {
   const [initial] = useState<InitialSnapshot>(() => getInitialSnapshot());
+  // Stable per-tab identity. It breaks ties between equal entity versions identically in every tab.
+  const [writerId] = useState<string>(() => createWriterId());
   const [state, dispatch] = useReducer(appStateReducer, {
     tasks: initial.tasks,
     deliverables: initial.deliverables,
     rescueSessions: initial.rescueSessions,
     activityLog: initial.activityLog,
+    taskTombstones: initial.taskTombstones,
+    deliverableTombstones: initial.deliverableTombstones,
+    writerId,
   });
   const [recoveredFromCorruption, setRecoveredFromCorruption] = useState<boolean>(
     initial.recoveredFromCorruption
   );
 
-  const {tasks, deliverables, rescueSessions, activityLog} = state;
+  const {tasks, deliverables, rescueSessions, activityLog, taskTombstones, deliverableTombstones} = state;
   const latestTasksRef = useRef(tasks);
   latestTasksRef.current = tasks;
 
+  // Serialized payload last written or hydrated. Equal payloads are never written again,
+  // which is what stops a hydrated snapshot from echoing back into storage.
+  const lastPayloadRef = useRef<string | null>(null);
+  const hasMountedRef = useRef(false);
+
+  // Latest reducer state for the storage listener, which is registered once and must not read stale values.
+  const syncedStateRef = useRef<SyncedState>({
+    tasks,
+    deliverables,
+    rescueSessions,
+    activityLog,
+    taskTombstones: taskTombstones ?? [],
+    deliverableTombstones: deliverableTombstones ?? [],
+  });
+  syncedStateRef.current = {
+    tasks,
+    deliverables,
+    rescueSessions,
+    activityLog,
+    taskTombstones: taskTombstones ?? [],
+    deliverableTombstones: deliverableTombstones ?? [],
+  };
+
   useEffect(() => {
-    saveAppState({
-      tasks,
-      deliverables,
-      rescueSessions,
-      activityLog,
-    });
-  }, [tasks, deliverables, rescueSessions, activityLog]);
+    const isFirstRun = !hasMountedRef.current;
+    hasMountedRef.current = true;
+    // On mount, write only when storage was genuinely empty so sample data is seeded once.
+    // Otherwise a reload would rewrite identical state and notify every other open tab.
+    if (isFirstRun && initial.hadStoredState) {
+      return;
+    }
+    const payload = serializeSyncedState(syncedStateRef.current);
+    if (payload === lastPayloadRef.current) return;
+    lastPayloadRef.current = payload;
+    saveAppState(syncedStateRef.current);
+  }, [tasks, deliverables, rescueSessions, activityLog, taskTombstones, deliverableTombstones, initial.hadStoredState]);
+
+  // Cross-tab sync. Only the app-state key is handled. Malformed or missing values are ignored,
+  // and nothing is deleted or overwritten, so valid local data is never lost to a bad event.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== STATE_STORAGE_KEY) return;
+      const incoming = parseAppState(event.newValue);
+      if (!incoming) return;
+      // Merge against the latest known synced state and advance it immediately so
+      // back-to-back storage events arriving before React commits chain cleanly
+      // without echoing back to localStorage. Pending local reducer actions are
+      // still applied first in React's queue and therefore survive intact.
+      const merged = mergeSyncedStates(syncedStateRef.current, {
+        tasks: incoming.tasks,
+        deliverables: incoming.deliverables,
+        rescueSessions: incoming.rescueSessions,
+        activityLog: incoming.activityLog,
+        taskTombstones: incoming.taskTombstones ?? [],
+        deliverableTombstones: incoming.deliverableTombstones ?? [],
+      });
+      syncedStateRef.current = merged;
+      lastPayloadRef.current = serializeSyncedState(merged);
+      dispatch({type: 'state_hydrated', incoming});
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, []);
 
   const createTask = useCallback(
     async (input: CreateTaskInput): Promise<Responsibility> => {
@@ -734,8 +922,9 @@ export function useTasks() {
       taskId,
       nowIso: new Date().toISOString(),
       activityId: createId('act'),
+      writerId,
     });
-  }, []);
+  }, [writerId]);
 
   const createDeliverableFromTask = useCallback(
     async (taskId: string, type: DeliverableType): Promise<Deliverable | null> => {
@@ -757,6 +946,8 @@ export function useTasks() {
         externallyCompleted: false,
         createdAt: nowIso,
         updatedAt: nowIso,
+        version: 1,
+        writerId,
         providerLabel: draft.providerLabel,
       };
 
@@ -769,7 +960,7 @@ export function useTasks() {
       });
       return record;
     },
-    []
+    [writerId]
   );
 
   const updateDeliverable = useCallback(
@@ -818,6 +1009,8 @@ export function useTasks() {
         externallyCompleted: false,
         createdAt: nowIso,
         updatedAt: nowIso,
+        version: 1,
+        writerId,
         providerLabel: plan.providerLabel,
       };
 
@@ -847,7 +1040,7 @@ export function useTasks() {
         completedStepId: validTargetStep?.id,
       };
     },
-    [tasks]
+    [tasks, writerId]
   );
 
   const dismissRecoveryNotice = useCallback(() => {

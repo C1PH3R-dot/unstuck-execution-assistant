@@ -69,6 +69,8 @@ export function loadAppState(): LoadStateResult {
           ? parsed.rescueSessions
           : [],
         activityLog: Array.isArray(parsed.activityLog) ? parsed.activityLog : [],
+        taskTombstones: Array.isArray(parsed.taskTombstones) ? parsed.taskTombstones : [],
+        deliverableTombstones: Array.isArray(parsed.deliverableTombstones) ? parsed.deliverableTombstones : [],
         updatedAt:
           typeof parsed.updatedAt === 'string'
             ? parsed.updatedAt
@@ -97,6 +99,8 @@ export function saveAppState(state: Omit<PersistedAppState, 'schemaVersion' | 'u
     deliverables: state.deliverables,
     rescueSessions: state.rescueSessions,
     activityLog: state.activityLog.slice(0, 60),
+    taskTombstones: state.taskTombstones ?? [],
+    deliverableTombstones: state.deliverableTombstones ?? [],
     updatedAt: new Date().toISOString(),
   };
 

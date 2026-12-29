@@ -54,6 +54,8 @@ export interface ExecutionStep {
   id: string;
   title: string;
   completed: boolean;
+  /** Set when the step is checked off; cleared when reopened. Absent on steps saved before this field existed. */
+  completedAt?: string;
   priority: TaskPriority;
   estimatedMinutes: number;
   notes?: string;
@@ -185,6 +187,10 @@ export interface Deliverable {
   externalNote?: string;
   createdAt: string;
   updatedAt: string;
+  /** Per-entity edit counter for cross-tab sync. Absent on records saved before sync existed (treated as 0). */
+  version?: number;
+  /** Stable id of the tab that made the latest edit. Breaks ties between equal versions. */
+  writerId?: string;
   providerLabel: string;
 }
 
@@ -244,6 +250,10 @@ export interface Responsibility {
   analysis?: TaskAnalysis;
   createdAt: string;
   updatedAt: string;
+  /** Per-entity edit counter for cross-tab sync. Absent on records saved before sync existed (treated as 0). */
+  version?: number;
+  /** Stable id of the tab that made the latest edit. Breaks ties between equal versions. */
+  writerId?: string;
 }
 
 export interface PersistedAppState {
@@ -252,5 +262,15 @@ export interface PersistedAppState {
   deliverables: Deliverable[];
   rescueSessions: RescueSessionRecord[];
   activityLog: ActivityEntry[];
+  /** Append-only deletion records. Optional so older saved state still loads. */
+  taskTombstones?: Tombstone[];
+  deliverableTombstones?: Tombstone[];
   updatedAt: string;
+}
+
+export interface Tombstone {
+  id: string;
+  version: number;
+  writerId: string;
+  deletedAt: string;
 }

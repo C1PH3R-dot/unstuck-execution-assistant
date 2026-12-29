@@ -12,6 +12,7 @@ import type {
 import {mockTaskIntelligenceProvider} from './mockProvider';
 import {sarvamTaskIntelligenceProvider} from './sarvamProvider';
 import {assessTaskDecision} from '../prismDecisions';
+import {resolveTaskDeadline} from './deadline';
 import type {
   GeneratedDeliverableDraft,
   TaskIntelligenceProvider,
@@ -249,7 +250,7 @@ export async function createStructuredTask(
     progress: 0,
     nextStep: firstAction?.title ?? analysis.recommendedNextAction,
     deliverableLabel: analysis.deliverableLabel,
-    deadline: analysis.possibleDeadline ?? undefined,
+    deadline: resolveTaskDeadline(input.deadline, analysis.possibleDeadline),
     attachments: input.attachments ? [...input.attachments] : [],
     internshipCvAnalysis: input.internshipCvAnalysis,
     prismAssessment,

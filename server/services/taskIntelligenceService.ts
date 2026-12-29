@@ -4,6 +4,7 @@ import {
 } from './sarvamClient.ts';
 import {classifyQualificationEvidence} from '../../src/services/taskIntelligence/evidence.ts';
 import {buildCvJdComparisonView} from '../../src/services/taskIntelligence/cvJdComparison.ts';
+import {parseStrictIsoDate} from '../../src/services/taskIntelligence/deadline.ts';
 
 type TaskCategory = 'Academics' | 'Career' | 'Personal Admin';
 type TaskPriority = 'high' | 'medium' | 'low';
@@ -253,10 +254,8 @@ export async function runTaskAnalysis(
     };
   });
 
-  const possibleDeadline =
-    typeof data.possibleDeadline === 'string' && data.possibleDeadline.trim().length > 0
-      ? data.possibleDeadline.trim()
-      : null;
+  // Model-suggested dates are untrusted: only real YYYY-MM-DD calendar dates are returned.
+  const possibleDeadline = parseStrictIsoDate(data.possibleDeadline);
 
   return {
     objective: requireString(data, 'objective'),
