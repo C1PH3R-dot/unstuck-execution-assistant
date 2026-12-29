@@ -325,4 +325,7 @@ Special thanks to **Sarvam AI** for making an end-to-end suite of reasoning, dec
 
 **You don't have to figure everything out at once. You just have to take the next step.**
 
+<img width="1185" height="889" alt="shot_1x_2" src="https://github.com/user-attachments/assets/c64f6778-6e47-4273-93b7-e401677675c8" />
+
+
 [Try UNSTUCK](https://unstuck-ai-assistant.onrender.com/) · [Watch the Demo](https://youtu.be/BygqDP-3-vk) · [Explore the Code](https://github.com/C1PH3R-dot/unstuck-execution-assistant)
