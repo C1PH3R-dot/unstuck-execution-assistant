@@ -2,211 +2,327 @@
 
 ### From Overwhelmed to Done.
 
-UNSTUCK is a deployed AI-powered execution assistant that helps students and young professionals turn overwhelming responsibilities into clear priorities, manageable actions, and tangible deliverables.
+**An AI-powered execution assistant that transforms overwhelming responsibilities into clear priorities, manageable actions, and tangible deliverables.**
 
-It follows an execution-focused workflow:
-**Understand → Extract → Prioritise → Create → Execute → Verify.**
+UNSTUCK is built for students and early-career professionals who know what they need to accomplish—exams, academic projects, internship applications—but stall at the hardest part: **starting and maintaining momentum**.
 
-AI models handle structuring, drafting, document extraction, speech processing, and translation; users stay in control of deadlines, edits, task completion confirmations, and any external submissions. No emails or applications are sent automatically.
+Rather than acting as another generic chat interface or passive to-do list, UNSTUCK enforces a structured, human-in-the-loop execution workflow:
 
----
+**Understand → Extract → Prioritise → Create → Execute → Verify**
 
-## Live Demo and Project Links
-
-- **Live Application:** [https://unstuck-ai-assistant.onrender.com/](https://unstuck-ai-assistant.onrender.com/)
-- **Demo Video:** [https://youtu.be/BygqDP-3-vk](https://youtu.be/BygqDP-3-vk)
-- **GitHub Repository:** [https://github.com/C1PH3R-dot/unstuck-execution-assistant](https://github.com/C1PH3R-dot/unstuck-execution-assistant)
-- **Hackathon:** [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon)
+Sarvam AI models power task structuring, document extraction, confidence-gated prioritisation, voice input/output, multilingual translation, and deliverable drafting. Users stay in full control of deadlines, edits, completion confirmations, and external submissions—UNSTUCK **never** fabricates qualifications or automatically sends emails or applications.
 
 ---
 
-## Project Overview
+## Live Application & Project Links
 
-Built for the **Stop Procrastinating** track of the Sarvam Year-End Hackathon, UNSTUCK bridges the gap between knowing you have an important responsibility and actually starting it. Instead of acting as a generic chat box or passive to-do list, UNSTUCK converts unstructured descriptions and uploaded documents into concrete steps, surfaces the single highest-priority next action, offers a focused 10-minute Rescue Mode when you feel blocked, and generates editable starter deliverables you can refine and finish.
-
----
-
-## The Problem
-
-Students and early-career professionals rarely stall because they lack information—they stall because large, ambiguous tasks (internship applications, exam revision, project reports) create high starting friction:
-
-- **Blank-page paralysis:** Turning a vague goal or dense job description into a first concrete step takes effort.
-- **Decision fatigue:** Long task lists obscure what deserves attention right now.
-- **Momentum loss:** Once stuck, users abandon complex tasks rather than shrinking them to a 10-minute win.
-- **Unverified AI output:** Generic AI tools often invent qualifications or silently overwrite user-chosen dates.
+| Resource | Link |
+|---|---|
+| **Live Application** | [Launch UNSTUCK](https://unstuck-ai-assistant.onrender.com/) |
+| **Project Demonstration** | [Watch on YouTube](https://youtu.be/BygqDP-3-vk) |
+| **GitHub Repository** | [View Source Code](https://github.com/C1PH3R-dot/unstuck-execution-assistant) |
+| **Hackathon** | [Sarvam Year-End Hackathon](https://www.sarvam.ai/year-end-hackathon) |
 
 ---
 
-## How UNSTUCK Works
+## 1. The Problem
 
-1. **Understand:** Enter a rough task description (by typing or voice input) and optionally choose a deadline and upload supporting PDF/PNG/JPEG files (such as a CV or job description).
-2. **Extract:** Sarvam Document AI extracts text from uploaded files, and Sarvam 105B structures the task into an objective, category, missing-information list, blockers, and actionable steps. User-selected deadlines always take precedence over AI-suggested dates.
-3. **Prioritise:** **Next Best Action** highlights the single most urgent active task. When enabled, **Sarvam Prism** provides confidence-gated urgency, blocker, and internship action recommendations with deterministic prioritisation as fallback.
-4. **Create:** Generate editable starter deliverables (`internship-email`, `study-plan`, or `report-outline`) linked to the task, or compare a CV against a job description to see grounded matches, gaps, and improvement suggestions.
-5. **Execute:** Check off execution steps, or launch **10-Minute Rescue Mode** to identify the likely blocker and complete a focused 10-minute starter sprint that produces a linked deliverable.
-6. **Verify:** Track progress across tasks and Rescue sessions, optionally listen to or translate content in supported Indian languages, and explicitly confirm task completion when the real-world work is finished.
+Students and young professionals rarely procrastinate because they lack ambition or information. They stall because large, ambiguous responsibilities create high starting friction:
+
+- **Blank-page paralysis:** Turning a vague goal or dense job description into a concrete first step takes disproportionate mental effort.
+- **Decision fatigue:** Long, flat task lists obscure which single task deserves attention right now.
+- **Overwhelming scope:** Without clear sub-steps and blocker identification, complex work feels too heavy to begin.
+- **Loss of momentum:** Once stuck, users abandon tasks instead of shrinking them into an achievable short sprint.
+- **Unreliable AI assistance:** Generic AI tools frequently hallucinate resume qualifications, invent unsupported claims, or silently overwrite user-chosen deadlines.
+
+Traditional to-do lists organize tasks; **UNSTUCK bridges the gap between knowing what to do and actually getting it done.**
 
 ---
 
-## Key Features
+## 2. Project Overview & Execution Workflow
 
-| Feature | What It Does | User Control |
+Built for the **Stop Procrastinating** track of the **Sarvam Year-End Hackathon 2026**, UNSTUCK combines seven Sarvam AI capabilities with deterministic guardrails and resilient browser-local persistence.
+
+| Stage | What Happens | User Control & Safety Guarantee |
 |---|---|---|
-| **Task Creation & AI Analysis** | Structures rough tasks into clear objectives, blockers, and step-by-step plans | User deadlines always override AI-suggested dates |
-| **Next Best Action & Prioritisation** | Surfaces the highest-priority active task using priority, deadline, and Prism signals | Deterministic fallback when Prism confidence is low |
-| **10-Minute Rescue Mode** | Breaks paralysis with a targeted 10-minute action and starter deliverable | Links to a chosen incomplete step without auto-completing the task |
-| **Internship CV / JD Comparison** | Compares `cv` and `job_description` attachments against role requirements | Quotes are checked against source text; gaps are never fabricated |
-| **Voice & Multilingual Workflows** | Supports dictation, audio transcription, text-to-speech, and opt-in translation | Audio/text requires review before insertion; translations never overwrite originals |
-| **Deliverable Generation & Editing** | Drafts editable emails, study plans, and report outlines linked to each task | Drafts stay local; users mark external submission manually |
-| **Progress & Completion Tracking** | Tracks step completion, activity log, and Rescue sessions across pages | Parent tasks require explicit confirmation to mark completed and can be reopened |
+| **1. Understand** | Capture rough responsibilities via text, voice dictation/transcription, and uploaded PDF/PNG/JPEG files (CVs, job descriptions, briefs). | Voice inputs are previewed before insertion; users optionally set explicit deadlines. |
+| **2. Extract** | Sarvam Document AI parses uploaded files; Sarvam 105B extracts objectives, categories, deadlines, blockers, missing info, and concrete steps. | User-selected deadlines **always** override AI-suggested dates; impossible calendar dates are rejected. |
+| **3. Prioritise** | **Next Best Action** highlights the single highest-priority active task using urgency, deadline, and confidence-gated Sarvam Prism signals. | Falls back cleanly to deterministic prioritisation whenever Prism confidence is low or unavailable. |
+| **4. Create** | Generate editable starter deliverables (`study-plan`, `internship-email`, `report-outline`) or run an evidence-grounded CV vs. Job Description comparison. | Drafts remain editable locally; CV/JD quotes are verified against source text with no fabricated skills. |
+| **5. Execute** | Work through step-by-step checklists or launch **10-Minute Rescue Mode** to diagnose why you are stuck and complete a focused 10-minute sprint. | Rescue Mode targets an incomplete step and creates a linked starter deliverable without prematurely closing the task. |
+| **6. Verify** | Track progress, review activity logs and Rescue sessions, listen or translate into 10 Indian languages, and confirm completion when real-world work is done. | Parent tasks are never auto-completed just by checking off steps; completion and external submissions require explicit user action. |
 
 ---
 
-## Sarvam AI Integrations
+## 3. Core Capabilities
 
-All Sarvam capabilities run through server-side Express proxy routes so API credentials never enter browser bundles. Swappable TypeScript provider interfaces allow local mock providers during development and testing.
+### 3.1 AI-Powered Task Intelligence
+Describe a responsibility in plain language and optionally attach supporting files. UNSTUCK structures the input into:
+- A clear objective and category (`Academics`, `Career`, or `Personal Admin`)
+- Priority level (`high`, `medium`, `low`) and suggested deadline (strictly validated as a real `YYYY-MM-DD` date)
+- Actionable execution steps
+- Potential blockers and missing information
 
-1. **Task Analysis, Internship CV Comparison, Rescue Mode & Deliverables (`src/services/taskIntelligence/`)**
-   - **Model:** **Sarvam 105B** (`sarvam-105b`), called through `/api/task-intelligence/*` routes.
-   - **Interface:** `TaskIntelligenceProvider` (`analyzeTask`, `analyzeInternshipCv`, `generateRescuePlan`, `generateDeliverable`), swappable via `setTaskIntelligenceProvider(...)`.
-   - **Grounding & resilience:** Internship comparisons require attachments tagged `cv` and `job_description`; qualification quotes and CV evidence are verified against the source text. Deliverable generation requests JSON output and performs a single controlled repair retry on malformed responses.
+### 3.2 Next Best Action & Confidence-Gated Prioritisation
+Instead of forcing users to scan dozens of pending items, **Next Best Action** surfaces the single most important active task. When live AI decisions are enabled, **Sarvam Prism** evaluates urgency and blocker signals behind strict probability and confidence gates, seamlessly falling back to deterministic ranking when confidence thresholds are not met.
 
-2. **Document Processing (`src/services/documentProcessing/`)**
-   - **Service:** **Sarvam Document AI** via `POST /api/documents/extract`.
-   - **Interface:** `DocumentProcessingProvider` (`validateFile`, `uploadDocument`).
-   - Extracts PDF, PNG, and JPEG files (up to 10 MB) on the server and retains extracted text for task intelligence (capped at 4 documents and 12,000 combined characters, wrapped as untrusted reference input).
+### 3.3 10-Minute Rescue Mode
+Designed specifically for moments of overwhelm or procrastination, Rescue Mode:
+- Diagnoses the likely friction (e.g., unclear next step, too many steps, perfectionism, waiting on information)
+- Recommends one concrete, low-friction 10-minute action
+- Runs a focused 10-minute sprint timer
+- Produces a linked starter deliverable so the user finishes with tangible progress
+- Logs completed Rescue sessions for momentum tracking
 
-3. **Speech Transcription (`src/services/speechTranscription/`)**
-   - **Model:** **Saaras v4** via `POST /api/speech/transcribe`.
-   - **Interface:** `SpeechTranscriptionProvider` (`transcribeAudio`, `isAvailable`).
-   - Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, and Telugu use explicit REST `language_code` values; `unknown` is reserved for documented server-side auto-detection. Browser recordings are limited to 30 seconds and 8 MB. Results are previewed and inserted into editable task or Rescue Mode text only after user confirmation.
+### 3.4 Evidence-Grounded Internship CV & Job Description Comparison
+Users can attach documents tagged as `cv` and `job_description` (or paste job description text) to evaluate internship readiness:
+- Identifies confirmed matches, technical skills, missing or weakly represented requirements, and presentation improvements
+- Verifies qualification quotes and CV evidence against the supplied source text so unsupported claims are never invented
 
-4. **Smart Dictation (`src/services/speechTranscription/`, `POST /api/speech/dictate`)**
-   - **Service:** **Sarvam Dictate**, proxied to `POST https://api.sarvam.ai/v2/dictate` (default `dictate-v1` alias, no dated snapshot pinned).
-   - Retains both `text` (finished text) and `transcript` (raw speech), plus `degraded`, language, and model metadata.
-   - Supports the 10 persisted workflow languages (`hi-IN`, `bn-IN`, `gu-IN`, `kn-IN`, `ml-IN`, `mr-IN`, `or-IN`, `pa-IN`, `ta-IN`, `te-IN`). The shared browser preference stores Odia as `od-IN`; only the Dictate proxy maps it to `or-IN` without altering Saaras, Mayura, or Bulbul.
-   - Recordings are capped at 30 seconds and 8 MB in the app (stricter than Dictate's 10,000,000-byte limit). Degraded responses are surfaced as raw fallback only and never silently retried with Saaras. No task, CV, or application details are sent as Dictate context or vocabulary; duration comes from the browser recording measurement.
+### 3.5 Structured Deliverable Generation
+UNSTUCK drafts editable starter artifacts linked directly to tasks:
+- **Study Plan (`study-plan`):** Structured revision plans and checklists
+- **Internship Email (`internship-email`):** Tailored outreach/application drafts grounded in saved CV/JD context
+- **Report Outline (`report-outline`):** Organized section-by-section outlines
 
-5. **Speech Synthesis (`src/services/speechSynthesis/`)**
-   - **Model:** **Bulbul v4 Flash** via `POST /api/speech/synthesize`.
-   - Uses the persisted workflow language (`od-IN` for Odia) and a supported v4 speaker persona.
-   - Speech is generated only when the user clicks Listen, capped at 2,500 characters per request, and reused from a bounded in-memory session cache with native audio controls.
+Server-side generation enforces JSON extraction and supports one controlled repair retry if the model emits malformed or incomplete JSON.
 
-6. **Mayura Translation (`src/services/multilingual/`)**
-   - **Model:** **mayura:v1** via `POST /api/translation/translate`.
-   - Supports the 10 workflow languages (`od-IN` for Odia) with formal, conversational, and code-mixed modes, splitting requests at readable boundaries to stay within 1,000 characters.
-   - Translation is opt-in and displayed separately—it never replaces saved task text, checklist items, CV evidence, or deliverables.
+### 3.6 Voice & Multilingual Workflows
+To reduce typing friction and make planning accessible across Indian languages:
+- **Smart Dictation & Transcription:** Record up to 30 seconds (max 8 MB) via **Sarvam Dictate** or **Saaras v4**, with an editable preview before inserting text.
+- **On-Demand Audio Playback:** Listen to task content and deliverables via **Bulbul v4 Flash**, backed by an in-memory session cache.
+- **Opt-In Translation:** Translate supported content via **Mayura** across **10 persisted workflow languages**—Hindi, Bengali, Gujarati, Kannada, Malayalam, Marathi, Odia, Punjabi, Tamil, and Telugu. Translations are displayed separately and never overwrite saved tasks, checklists, CV evidence, or deliverables.
 
-7. **Prism Decisions (`src/services/prismDecisions.ts`, `server/services/prismDecisionService.ts`)**
-   - **Model:** **sarvam-prism** via `POST /api/decisions/task-assessment` and `POST /api/decisions/internship-action`.
-   - Recommendations require confidence ≥ 0.80, top probability ≥ 0.75, and probability margin ≥ 0.20; lower-confidence or unavailable responses fall back to deterministic prioritisation. Prism does not generate facts or submit applications.
-
----
-
-## Technology Stack
-
-- **Frontend:** React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide icons, Motion
-- **Backend:** Node.js, Express 4, `tsx` runtime
-- **AI & Voice Services:** Sarvam 105B, Sarvam Document AI, Saaras v4, Sarvam Dictate, Bulbul v4 Flash, Mayura Translation, Sarvam Prism
-- **Testing:** Node.js built-in test runner (`node:test`) via `tsx --test`
+### 3.7 Cross-Page Execution & Completion Control
+Across the Dashboard, My Tasks, Task Workspace, Rescue Mode, Deliverables, and Progress views, users can check off or reopen steps, inspect activity history, and explicitly confirm when a task or external submission is complete.
 
 ---
 
-## Architecture
+## 4. Sarvam AI Integrations (7 Capabilities)
+
+All Sarvam API calls run exclusively through server-side Express proxy routes in [`server.ts`](server.ts) so credentials never enter frontend bundles. Client services also use swappable TypeScript provider interfaces so mock providers can run locally and in automated tests without live API calls.
+
+| # | Sarvam Capability | Model / Endpoint | Proxy Route(s) | Key Guardrails & Behavior |
+|---|---|---|---|---|
+| 1 | **Sarvam 105B** | `sarvam-105b` (`SARVAM_TASK_MODEL`) | `POST /api/task-intelligence/analyze`<br>`POST /api/task-intelligence/internship-cv-analysis`<br>`POST /api/task-intelligence/rescue`<br>`POST /api/task-intelligence/deliverable` | Strict date validation (`YYYY-MM-DD`); user deadline precedence; CV/JD evidence grounding; bounded untrusted doc context (4 files / 12,000 chars); JSON extraction with 1 controlled repair retry. |
+| 2 | **Sarvam Document AI** | `doc-ai/v1/job/parse` | `POST /api/documents/extract` | Supports PDF, PNG, JPEG up to 10 MB; server caps extracted text at 15,000 chars; rejects empty/unreadable output and allows retry. |
+| 3 | **Saaras v4** | `saaras:v4` | `POST /api/speech/transcribe` | Supports the 10 workflow languages, `en-IN`, and `unknown` server-side auto-detect; 0.5–30s duration and 8 MB limit; user confirms before insertion. |
+| 4 | **Sarvam Dictate** | `v2/dictate` (default `dictate-v1`) | `POST /api/speech/dictate` | Clean-style dictation retaining polished `text`, raw `transcript`, `degraded` flag, and metadata; maps internal Odia (`od-IN`) to `or-IN`; surfaces degraded fallback without silent Saaras retry. |
+| 5 | **Bulbul v4 Flash** | `bulbul:v4-flash` | `POST /api/speech/synthesize` | Generates MP3 playback on explicit Listen click; 2,500-char limit per request; bounded in-memory session audio cache. |
+| 6 | **Mayura Translation** | `mayura:v1` | `POST /api/translation/translate` | Supports the 10 workflow languages + `en-IN` in `formal`, `modern-colloquial`, `classic-colloquial`, and `code-mixed` modes; splits long text at readable boundaries under 1,000 chars. |
+| 7 | **Sarvam Prism** | `sarvam-prism` (`v2/systemone`) | `POST /api/decisions/task-assessment`<br>`POST /api/decisions/internship-action` | Accepts recommendations only when `confidence >= 0.80`, top probability `>= 0.75`, and margin `>= 0.20`; otherwise falls back to deterministic logic. |
+
+---
+
+## 5. System Architecture
+
+UNSTUCK separates browser-local state management from stateless, rate-limited Express API proxies.
 
 ```text
-server.ts                           # Express server, API proxies, rate limits, static serving in production
-server/
-└── services/
-    ├── prismDecisionService.ts     # Confidence-gated Prism task & internship action decisions
-    ├── sarvamClient.ts             # Sarvam 105B chat completions client
-    ├── sarvamDocumentClient.ts     # Sarvam Document AI upload/extraction client
-    ├── sarvamPrismClient.ts        # Token Factory Decisions API client
-    ├── sarvamSpeechClient.ts       # Saaras v4, Dictate, and Bulbul v4 Flash clients
-    ├── sarvamTranslationClient.ts  # Mayura translation client
-    ├── taskIntelligenceService.ts  # Prompting, grounding, deadline validation, JSON extraction & repair
-    └── taskIntelligenceService.test.ts
++-----------------------------------------------------------------------+
+|                        BROWSER (React 19 + TS)                        |
+|                                                                       |
+|  Pages: Dashboard · My Tasks · Task Workspace · Rescue Mode           |
+|         Deliverables · Progress · Design System                       |
+|                                                                       |
+|  State & Sync: useTasks + stateSync.ts + storage.ts                   |
+|       |                                            ^                  |
+|       v                                            | (storage event)  |
+|  Browser localStorage ('unstuck:app-state:v1') <---+  Cross-Tab Sync  |
++-----------------------------------+-----------------------------------+
+                                    |
+                          HTTP /api/* (JSON / Binary)
+                                    |
+                                    v
++-----------------------------------------------------------------------+
+|                   EXPRESS API PROXY SERVER (server.ts)                |
+|        Payload Caps · Per-IP Rate Limits · Server-Only API Key        |
++---+---------------+---------------+---------------+---------------+---+
+    |               |               |               |               |
+    v               v               v               v               v
+Sarvam 105B    Document AI     Saaras v4 /       Mayura          Sarvam
+(Chat/JSON)   (PDF/PNG/JPG)    Dictate /      Translation        Prism
+                               Bulbul v4                      (Decisions)
+```
 
-src/
-├── components/
-│   ├── dashboard/                  # Task composer, Rescue Mode card, Next Best Action, task lists
-│   ├── layout/                     # Desktop sidebar, mobile drawer, PageContainer, PageHeader, Section
-│   └── ui/                         # Button, Card, Badge, Input/Textarea/Select, Tabs, ConfirmDialog, etc.
-├── data/                           # Route definitions, design tokens, initial sample tasks & deliverables
-├── hooks/                          # useTasks (persisted store + cross-tab sync), useRouter, useDocumentTitle
-├── pages/                          # Dashboard, MyTasks, TaskWorkspace, RescueMode, Deliverables, Progress, DesignSystem, NotFound
-├── services/
-│   ├── documentProcessing/         # Document extraction provider & validation
-│   ├── multilingual/               # Mayura translation & safe chunking
-│   ├── speechSynthesis/            # Bulbul v4 Flash playback & session cache
-│   ├── speechTranscription/        # Saaras v4 & Dictate providers
-│   ├── taskIntelligence/           # Provider abstraction, deadline precedence, CV/JD comparison
-│   ├── prismDecisions.ts           # Client-side Prism assessment helper
-│   ├── productTour.ts              # Tour persistence state
-│   ├── sarvamReadiness.ts          # Non-secret server readiness check
-│   ├── stateSync.ts                # Pure versioned cross-tab merge & tombstone helpers
-│   ├── storage.ts                  # Versioned localStorage load/save with corruption recovery
-│   └── workflowLanguage.ts         # Persisted workflow language preference
-├── types/                          # Shared TypeScript interfaces and enums
-└── utils/                          # Class-name helper and date/text formatters
+### Repository Structure
+
+```text
+UNSTUCK/
+├── server.ts                              # Express entry, API routes, rate limits, Vite/static serving
+├── server/
+│   └── services/
+│       ├── prismDecisionService.ts        # Confidence-gated Prism task & internship action logic
+│       ├── sarvamClient.ts                # Sarvam 105B chat completions client & config status
+│       ├── sarvamDocumentClient.ts        # Sarvam Document AI async job submit/poll/extract client
+│       ├── sarvamPrismClient.ts           # Sarvam Prism Decisions API client
+│       ├── sarvamSpeechClient.ts          # Saaras v4, Dictate, and Bulbul v4 Flash clients
+│       ├── sarvamTranslationClient.ts     # Mayura translation client
+│       ├── taskIntelligenceService.ts     # Prompting, grounding, date validation, JSON repair
+│       └── taskIntelligenceService.test.ts
+├── src/
+│   ├── components/
+│   │   ├── dashboard/                     # Task composer, Rescue card, Next Best Action, task lists
+│   │   ├── layout/                        # Sidebar, mobile drawer, PageContainer, PageHeader, Section
+│   │   └── ui/                            # Reusable UI primitives (Card, Badge, Tabs, ConfirmDialog, etc.)
+│   ├── data/                              # Navigation routes, design tokens, initial sample tasks
+│   ├── hooks/
+│   │   ├── useTasks.ts                    # Persisted task/deliverable store + cross-tab sync
+│   │   ├── useTasks.reopen.test.ts        # Step reopening & confirmation regression tests
+│   │   ├── useTasks.sync.test.ts          # Cross-tab reducer & hydration tests
+│   │   ├── useRouter.ts
+│   │   ├── useDocumentTitle.ts
+│   │   └── useWorkflowLanguage.ts
+│   ├── pages/                             # Dashboard, MyTasks, TaskWorkspace, RescueMode, Deliverables, Progress, DesignSystem, NotFound
+│   ├── services/
+│   │   ├── documentProcessing/            # Document upload validation & provider abstraction
+│   │   ├── multilingual/                  # Mayura client wrapper & sentence-boundary chunking
+│   │   ├── speechSynthesis/               # Bulbul playback & bounded session cache
+│   │   ├── speechTranscription/           # Saaras v4 & Dictate browser clients
+│   │   ├── taskIntelligence/              # Client providers, deadline precedence, CV/JD & evidence helpers
+│   │   ├── prismDecisions.ts              # Client-side Prism assessment wrapper
+│   │   ├── productTour.ts                 # Product tour state persistence
+│   │   ├── sarvamReadiness.ts             # Non-secret server readiness check
+│   │   ├── stateSync.ts                   # Pure versioned merge & deletion tombstone engine
+│   │   ├── stateSync.test.ts              # Conflict-resolution & tombstone tests
+│   │   ├── storage.ts                     # Versioned localStorage load/save with corruption recovery
+│   │   └── workflowLanguage.ts            # Persisted workflow language preference
+│   ├── types/                             # Shared TypeScript domain types
+│   └── utils/                             # Formatting & class-name utilities
+├── package.json
+├── tsconfig.json
+└── vite.config.ts
 ```
 
 ---
 
-## Data Persistence and Privacy
+## 6. Technology Stack
 
-- **Browser-local storage:** Tasks, action steps, deliverables, Rescue sessions, activity history, and deletion tombstones are stored in browser `localStorage` under `unstuck:app-state:v1` with automatic corruption recovery.
-- **Not cloud-synchronized:** Application state stays in the user's browser and is not synced to a remote database or across separate devices.
-- **Same-browser cross-tab sync:** Open tabs in the same browser synchronize via `storage` events using per-entity `(version, writerId)` ordering and authoritative deletion tombstones.
-- **Untrusted document handling:** Uploaded CV and job-description text is stored locally in the browser, bounded on AI requests (up to 4 files / 12,000 characters), and wrapped as untrusted reference data in prompts.
-- **User-controlled actions:** Deleting tasks or marking them completed requires explicit confirmation dialogs, and external submissions are tracked only when manually marked by the user.
+| Layer | Technologies |
+|---|---|
+| **Frontend** | React 19, TypeScript, Vite 8, Tailwind CSS v4, Lucide Icons, Motion |
+| **Backend** | Node.js, Express 4, `tsx` runtime |
+| **AI & Speech** | Sarvam 105B, Sarvam Prism, Sarvam Document AI, Saaras v4, Sarvam Dictate, Bulbul v4 Flash, Mayura Translation |
+| **State & Sync** | Browser `localStorage` (`unstuck:app-state:v1`), `storage`-event cross-tab merge with deletion tombstones |
+| **Testing** | Node.js built-in test runner (`node:test`) via `tsx --test`, TypeScript (`tsc --noEmit`) |
 
 ---
 
-## Running Locally
+## 7. Data Persistence, Cross-Tab Sync & Privacy
 
-Prerequisites: Node.js (v20+ recommended) and npm.
+- **Browser-local persistence:** Tasks, execution steps, deliverables, Rescue sessions, activity history, and deletion tombstones are stored locally under `unstuck:app-state:v1` with schema validation and automatic recovery if stored JSON is corrupted.
+- **No remote user database:** Application state stays in the user's browser and is not synced across separate devices.
+- **Deterministic cross-tab synchronization:** Multiple open tabs in the same browser stay consistent via `storage` events using per-entity `(version, writerId)` conflict resolution and authoritative deletion tombstones so deleted items never reappear from stale tabs.
+- **Prompt boundary safety:** Uploaded document text is stored locally, bounded to 4 documents / 12,000 combined characters per AI request, and wrapped as untrusted reference input.
+- **Important privacy note:** Browser `localStorage` is not encrypted storage. Users should avoid uploading confidential documents they do not want retained in browser storage or sent to configured Sarvam AI services.
+
+---
+
+## 8. Running Locally
+
+### Prerequisites
+
+- **Node.js 20+** and **npm**
+- A **Sarvam AI API subscription key** for live AI, document, speech, translation, and Prism features (optional if using mock providers)
+
+### Setup & Run
 
 ```bash
+# 1. Clone the repository
+git clone https://github.com/C1PH3R-dot/unstuck-execution-assistant.git
+cd unstuck-execution-assistant
+
+# 2. Install dependencies
 npm install
+
+# 3. Configure environment variables
+cp .env.example .env
+# Edit .env and set SARVAM_API_KEY (and optional flags below)
+
+# 4. Start the development server (Express + Vite middleware)
 npm run dev
 ```
 
-For production build and start:
+### Production Build & Start
 
 ```bash
 npm run build
 npm start
 ```
 
-Local mock providers can be enabled in the frontend without calling live Sarvam APIs by setting:
+---
 
-```bash
+## 9. Environment Variables & Security Controls
+
+### Server Configuration
+
+| Variable | Required | Description |
+|---|---|---|
+| `SARVAM_API_KEY` | For live AI | Server-side Sarvam AI subscription key (never exposed to browser bundles) |
+| `SARVAM_TASK_MODEL` | Optional | Overrides the chat model; defaults to `sarvam-105b` |
+| `PORT` | Optional | HTTP server port; defaults to `3000` |
+
+### Optional Mock Mode (Frontend Development)
+
+Test task intelligence and document workflows without making live Sarvam API calls:
+
+```env
 VITE_USE_MOCK_TASK_INTELLIGENCE=true
 VITE_USE_MOCK_DOCUMENT_PROCESSING=true
 ```
 
----
+### Security & Rate Limiting
 
-## Environment Variables and Security
-
-- Copy `.env.example` to `.env` for local development. Never commit `.env` files or API keys (`.gitignore` excludes `.env*` while keeping `.env.example`).
-- **`SARVAM_API_KEY`**: Server-side Sarvam API subscription key (required for live AI, document, speech, translation, and Prism endpoints).
-- **`SARVAM_TASK_MODEL`** *(optional)*: Defaults to `sarvam-105b`.
-- **Proxy & rate-limit protections:**
-  - Sarvam keys are read only on the server and never bundled into client assets.
-  - `/api/sarvam/test` is disabled in production (`NODE_ENV=production`).
-  - `/api/sarvam/status` exposes only `{ configured, model }` without credentials or endpoint URLs.
-  - Server routes enforce payload limits and in-memory per-IP rate limits (20 requests/min for AI, translation, decision, and speech endpoints; 10 requests/min for document extraction). Because there is no user authentication on the demo proxy, endpoints are intended for interactive demo usage within these rate limits.
+- **Server-only credentials:** `.env*` files are gitignored (while `.env.example` is tracked), and `SARVAM_API_KEY` is read only on the Express server.
+- **Safe status endpoints:** `/api/sarvam/status` exposes only `{ configured, model }`; `/api/sarvam/test` is disabled when `NODE_ENV=production`.
+- **Payload & rate limits:**
+  - JSON payloads capped at `32kb`; speech audio at `8mb` (30s max); document uploads at `10mb`.
+  - In-memory per-IP limits: **20 req/min** for task intelligence, translation, Prism decisions, and speech endpoints; **10 req/min** for document extraction; **5 req/min** for `/api/sarvam/test` in development.
+- **Demo deployment scope:** The public Render deployment does not include user authentication and relies on these per-IP rate limits for interactive demo usage rather than multi-tenant account isolation.
 
 ---
 
-## Testing
+## 10. Testing & Validation
 
-All tests mock Sarvam providers and do not make paid API calls:
+All automated tests use mocked Sarvam providers and make zero paid API requests.
 
 ```bash
-npm test      # Runs 145 tests across server intelligence, deadlines, reopening, and cross-tab sync
-npm run lint  # TypeScript type-checking (tsc --noEmit)
-npm run build # Vite production bundle
+npm test      # Runs 145 unit and integration tests via tsx --test (node:test)
+npm run lint  # Runs TypeScript type-checking (tsc --noEmit)
+npm run build # Builds the production Vite bundle into dist/
 ```
+
+### Verified Test Coverage
+
+- **Task Intelligence & Deliverables:** Structured task generation, strict `YYYY-MM-DD` deadline validation, user deadline precedence, deliverable JSON extraction from markdown/prose, and single controlled repair retry on malformed outputs.
+- **Evidence & Rescue Mode:** Grounded CV/JD qualification classification, 4-file / 12,000-character document capping, and Rescue recommendation prioritization.
+- **Speech, Translation & Decisions:** Saaras v4, Sarvam Dictate (including `od-IN` → `or-IN` mapping and degraded fallback), Bulbul v4 Flash session caching, Mayura chunking across all 10 workflow languages, and Prism confidence gating + deterministic fallback.
+- **State Reliability:** Step reopening after confirmation, `localStorage` corruption recovery, versioned cross-tab merge commutativity, and deletion tombstones.
+
+**Latest verified run:** `145/145` tests passing, `tsc --noEmit` passing, and `vite build` succeeding cleanly.
+
+---
+
+## 11. Design Philosophy
+
+- **Action over information:** Surface the next concrete move instead of burying users in extra commentary.
+- **Small steps over overwhelming plans:** Shrink intimidating goals into approachable actions and 10-minute wins.
+- **AI assistance with human authority:** Let AI structure, extract, and draft while keeping deadlines, truth, completion, and submissions firmly in the user's hands.
+- **Reliability over flashy demos:** Enforce strict schema/date validation, bounded inputs, graceful fallbacks, and conflict-safe persistence.
+- **Accessibility through Indian languages:** Support natural voice interaction and non-destructive multilingual workflows across 10 Indian languages.
+
+---
+
+## 12. Acknowledgements
+
+Built as an individual project for the **Sarvam AI Year-End Hackathon 2026** (**Stop Procrastinating** track).
+
+Special thanks to **Sarvam AI** for making an end-to-end suite of reasoning, decision, document, speech, and translation APIs accessible for real-world developer experimentation.
+
+---
+
+### From Overwhelmed to Done.
+
+**You don't have to figure everything out at once. You just have to take the next step.**
+
+[Try UNSTUCK](https://unstuck-ai-assistant.onrender.com/) · [Watch the Demo](https://youtu.be/BygqDP-3-vk) · [Explore the Code](https://github.com/C1PH3R-dot/unstuck-execution-assistant)
