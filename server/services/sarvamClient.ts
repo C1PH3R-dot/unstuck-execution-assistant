@@ -16,11 +16,13 @@ export interface SarvamCompletionOptions {
   temperature?: number;
   timeoutMs?: number;
   reasoningEffort?: 'none' | 'low' | 'medium' | 'high';
+  responseFormat?: {type: 'json_object'};
 }
 
 export interface SarvamCompletionResult {
   content: string;
   model: string;
+  finishReason?: string;
 }
 
 export interface SarvamConfigStatus {
@@ -105,6 +107,7 @@ export async function createSarvamChatCompletion(
         max_tokens: maxTokens,
         temperature,
         reasoning_effort: reasoningEffort,
+        ...(options.responseFormat ? {response_format: options.responseFormat} : {}),
       }),
       signal: controller.signal,
     });
@@ -163,5 +166,6 @@ export async function createSarvamChatCompletion(
   return {
     content: content.trim(),
     model,
+    finishReason,
   };
 }
